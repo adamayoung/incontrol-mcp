@@ -10,7 +10,7 @@ import { auditAuth } from '../audit/audit.js';
 import { clientKey } from '../auth/middleware.js';
 import type { FailedAuthLimiter } from '../auth/rateLimiter.js';
 import type { OAuthConfig } from '../config.js';
-import type { JlrAuthClient, JlrTokens } from '../jlr/auth.js';
+import type { JlrAuth, JlrTokens } from '../jlr/types.js';
 import type { Logger } from '../util/logger.js';
 import { sendApprovePage, sendMessagePage, sendPassphrasePage } from './loginPage.js';
 import { type DeviceSignIn, JlrOAuthProvider, SIGN_IN_REPLAY_MS } from './provider.js';
@@ -28,8 +28,10 @@ export interface OAuthServer {
 
 export interface OAuthServerOptions {
   config: OAuthConfig;
-  jlrAuth: JlrAuthClient;
+  jlrAuth: JlrAuth;
   isAllowed: (vin: string) => boolean;
+  /** False while JLR_CLIENT_ID or ALLOWED_VIN is unset: every sign-in is refused. */
+  configured: boolean;
   limiter: FailedAuthLimiter;
   logger: Logger;
   now?: () => number;
@@ -89,6 +91,7 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
     jlrAuth,
     passphrase: digest(config.signInPassphrase),
     isAllowed,
+    configured: options.configured,
     limiter,
     logger,
     issuer: issuer.href,
@@ -179,10 +182,11 @@ const basicClientAuth: RequestHandler = (req, res, next) => {
 
 interface LoginDeps {
   provider: JlrOAuthProvider;
-  jlrAuth: JlrAuthClient;
+  jlrAuth: JlrAuth;
   /** SHA-256 of the sign-in passphrase, compared in constant time. */
   passphrase: Buffer;
   isAllowed: (vin: string) => boolean;
+  configured: boolean;
   limiter: FailedAuthLimiter;
   logger: Logger;
   issuer: string;
@@ -252,6 +256,18 @@ function passphraseHandler(deps: LoginDeps): RequestHandler {
         clientName: request.n,
         error: "That passphrase isn't right.",
       });
+      return;
+    }
+
+    // Only said to someone who knows the passphrase.
+    if (!deps.configured) {
+      auditAuth(logger, 'login_failed', { ip: key, step: 'not_configured' });
+      sendMessagePage(
+        res,
+        503,
+        "Sign-in isn't set up yet",
+        'This server still needs JLR_CLIENT_ID and ALLOWED_VIN, from data.jlr.com.',
+      );
       return;
     }
 
@@ -383,7 +399,7 @@ async function askJlr(
 
   let poll;
   try {
-    poll = await jlrAuth.pollDeviceToken(device.dc, device.cv);
+    poll = await jlrAuth.pollDeviceToken({ deviceCode: device.dc, codeVerifier: device.cv });
   } catch (error) {
     logger.warn('oauth login could not check JLR sign-in', { error });
     return { kind: 'pending', interval: device.iv * 2 };
@@ -416,11 +432,11 @@ function finishSignIn(
   ip: string,
 ): CheckResult {
   const { provider, isAllowed, limiter, logger } = deps;
-  const vin = tokens.vehicles.find((candidate) => isAllowed(candidate));
+  const vin = tokens.vins.find((candidate) => isAllowed(candidate));
   if (vin === undefined) {
     limiter.recordFailure(ip);
     // `no_vehicles` points at the credential's setup on data.jlr.com rather than at the caller.
-    const step = tokens.vehicles.length === 0 ? 'no_vehicles' : 'vehicle';
+    const step = tokens.vins.length === 0 ? 'no_vehicles' : 'vehicle';
     auditAuth(logger, 'login_not_allowed', { ip, step });
     return REFUSED;
   }

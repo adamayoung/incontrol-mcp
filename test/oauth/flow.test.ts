@@ -1,60 +1,51 @@
 import { createHash, randomBytes } from 'node:crypto';
-import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { type AuthLocals, mcpAuth } from '../../src/auth/middleware.js';
-import { FailedAuthLimiter } from '../../src/auth/rateLimiter.js';
-import { vinCheck } from '../../src/auth/session.js';
-import { createOAuthServer } from '../../src/oauth/router.js';
+import { loadConfig } from '../../src/config.js';
+import { createApp } from '../../src/http/app.js';
+import { JlrError } from '../../src/jlr/errors.js';
+import type { ToolModule } from '../../src/tools/index.js';
 import { createLogger } from '../../src/util/logger.js';
-import { fakeJlrAuth, OTHER_VIN, VIN } from './fakeJlrAuth.js';
+import { ENV, VIN } from '../env.js';
+import { fakeJlrAuth, OTHER_VIN } from './fakeJlrAuth.js';
 
-const BASE = 'https://mcp.example.com';
+const BASE = ENV.PUBLIC_URL;
 const RESOURCE = `${BASE}/mcp`;
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
-const PASSPHRASE = 'correct horse battery staple';
-const KEY = randomBytes(32);
+const PASSPHRASE = ENV.SIGNIN_PASSPHRASE;
 
-/** The real OAuth server and bearer check, in front of a stand-in /mcp that says who called. */
-function setup(allowedVins = [VIN], jlr = fakeJlrAuth()) {
+/** One tool that shows which session reached it. */
+const whoami: ToolModule = {
+  name: 'whoami',
+  register(server, { session, client }) {
+    server.registerTool('whoami', {}, () => ({
+      content: [],
+      structuredContent: {
+        ours: session.vin === VIN,
+        accessToken: session.accessToken,
+        categories: [...session.categories],
+        client: client?.name,
+      },
+    }));
+  },
+};
+
+/** The whole app over a fake JLR. */
+function setup(env: NodeJS.ProcessEnv = {}, jlr = fakeJlrAuth()) {
   const lines: string[] = [];
   const clock = { now: Date.parse('2026-12-23T12:00:00Z') };
-  const now = () => clock.now;
-  const logger = createLogger({ level: 'debug', sink: (line) => lines.push(line) });
-  const isAllowed = vinCheck(allowedVins);
-  const oauth = createOAuthServer({
-    config: {
-      publicUrl: new URL(BASE),
-      tokenKey: KEY,
-      signInPassphrase: PASSPHRASE,
-      accessTokenTtlSeconds: 3600,
-      refreshTokenTtlSeconds: 30 * 86_400,
-      redirectUris: [CLAUDE],
-    },
-    jlrAuth: jlr.client,
-    isAllowed,
-    limiter: new FailedAuthLimiter({ limit: 3, windowMs: 900_000, now }),
-    logger,
-    now,
-  });
-  const app = express();
-  app.use(oauth.router);
-  app.post(
-    '/mcp',
-    mcpAuth({
-      isAllowed,
-      logger,
-      bearer: {
-        sessionFor: (token) => oauth.provider.sessionForAccessToken(token),
-        clientFor: (token) => oauth.provider.clientForAccessToken(token),
-        resourceMetadataUrl: oauth.resourceMetadataUrl,
+  const app = createApp(loadConfig({ ...ENV, AUTH_FAILURE_LIMIT: '3', ...env }), {
+    logger: createLogger({ level: 'debug', sink: (line) => lines.push(line) }),
+    jlr: {
+      auth: jlr.auth,
+      api: () => {
+        const none = () => Promise.reject(new JlrError('not_found', 'No data in this test'));
+        return { getVehicle: none, getStatus: none, getLocation: none, listJourneys: none };
       },
-    }),
-    (_req, res) => {
-      const { session, client } = res.locals as AuthLocals;
-      res.json({ vin: session.vin, accessToken: session.accessToken, client: client.name });
     },
-  );
+    toolModules: [whoami],
+    now: () => clock.now,
+  });
   return { app, lines, clock, jlr: jlr.state, fake: jlr };
 }
 
@@ -64,7 +55,16 @@ const post = (s: Setup, path: string, form: Record<string, unknown>) =>
   request(s.app).post(path).type('form').send(form);
 
 const mcp = (s: Setup, token: string) =>
-  request(s.app).post('/mcp').set('Authorization', `Bearer ${token}`).send({});
+  request(s.app)
+    .post('/mcp')
+    .set('Accept', 'application/json, text/event-stream')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'whoami', arguments: {} },
+    });
 
 const register = (s: Setup, redirectUris = [CLAUDE]) =>
   request(s.app).post('/register').send({
@@ -138,6 +138,27 @@ const refresh = (s: Setup, client: string, refreshToken: string) =>
     client_id: client,
     refresh_token: refreshToken,
   });
+
+describe('/mcp', () => {
+  it('accepts only POST, and only the configured hosts', async () => {
+    const s = setup({ ALLOWED_HOSTS: 'mcp.example.com' });
+    expect((await request(s.app).post('/mcp').send({})).status).toBe(403);
+    const get = await request(s.app).get('/mcp').set('Host', 'mcp.example.com');
+    expect(get.status).toBe(405);
+  });
+
+  it('answers a malformed body with a parse error', async () => {
+    const s = setup();
+    const { access } = await tokens(s);
+    const res = await request(s.app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${access}`)
+      .set('Content-Type', 'application/json')
+      .send('{');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe(-32700);
+  });
+});
 
 describe('OAuth discovery and registration', () => {
   it('challenges /mcp with a Bearer pointer to the protected resource metadata', async () => {
@@ -303,15 +324,23 @@ describe('Sign-in', () => {
 });
 
 describe('The allowed VIN', () => {
-  it('allows only listed vehicles, and nothing when the list is empty', async () => {
-    expect(vinCheck([VIN.toLowerCase()])(VIN)).toBe(true);
-    expect(vinCheck([VIN])(OTHER_VIN)).toBe(false);
-    for (const empty of [[], ['']]) {
-      expect(vinCheck(empty)(VIN)).toBe(false);
-      expect(vinCheck(empty)('')).toBe(false);
-    }
-    expect((await signIn(setup([]))).poll.status).toBe(403);
-  });
+  it.each(['ALLOWED_VIN', 'JLR_CLIENT_ID'])(
+    'refuses everyone while %s is unset, without asking JLR',
+    async (name) => {
+      const working = setup();
+      const { client, access, refresh: refreshToken } = await tokens(working);
+      const unset = setup({ [name]: '' }, working.fake);
+      const { login } = await start(unset);
+      expect(login.status).toBe(503);
+      expect(login.text).toContain('set up yet');
+      expect(unset.jlr.deviceStarts).toBe(1);
+      // A sign-in from before it was unset stops working too.
+      expect((await mcp(unset, access)).status).toBe(403);
+      expect((await refresh(unset, client, refreshToken)).body.error).toBe('invalid_grant');
+      // Only someone with the passphrase is told why.
+      expect((await start(unset, 'wrong passphrase!!')).login.status).toBe(401);
+    },
+  );
 
   it('refuses other vehicles, and tokens naming none, exactly like a declined sign-in', async () => {
     const declined = setup();
@@ -320,12 +349,12 @@ describe('The allowed VIN', () => {
     const denied = await post(declined, '/login/poll', { device });
     expect(denied.status).toBe(403);
 
-    for (const [vehicles, step] of [
+    for (const [vins, step] of [
       [[OTHER_VIN], 'vehicle'],
       [[], 'no_vehicles'],
     ] as const) {
       const s = setup();
-      s.jlr.vehicles = [...vehicles];
+      s.jlr.vins = [...vins];
       const { poll } = await signIn(s);
       expect(poll.status).toBe(403);
       expect(poll.body).toEqual(denied.body);
@@ -335,11 +364,12 @@ describe('The allowed VIN', () => {
 
   it('carries only the allowed vehicle when the account has several', async () => {
     const s = setup();
-    s.jlr.vehicles = [OTHER_VIN, VIN];
+    s.jlr.vins = [OTHER_VIN, VIN];
     const { access } = await tokens(s);
-    expect((await mcp(s, access)).body).toEqual({
-      vin: VIN,
+    expect((await mcp(s, access)).body.result.structuredContent).toEqual({
+      ours: true,
       accessToken: 'jlr-access-1',
+      categories: ['status', 'position'],
       client: 'Claude',
     });
   });
@@ -347,7 +377,7 @@ describe('The allowed VIN', () => {
   it('is checked again on every call and refresh, so changing it ends old sign-ins', async () => {
     const s = setup();
     const { client, access, refresh: refreshToken } = await tokens(s);
-    const changed = setup([OTHER_VIN], s.fake);
+    const changed = setup({ ALLOWED_VIN: OTHER_VIN }, s.fake);
     expect((await mcp(changed, access)).status).toBe(403);
     expect((await refresh(changed, client, refreshToken)).body.error).toBe('invalid_grant');
     expect(s.jlr.refreshes).toBe(0);
@@ -356,7 +386,7 @@ describe('The allowed VIN', () => {
   it('ends the sign-in at refresh when JLR stops covering the vehicle', async () => {
     const s = setup();
     const { client, refresh: refreshToken } = await tokens(s);
-    s.jlr.vehicles = [];
+    s.jlr.vins = [];
     expect((await refresh(s, client, refreshToken)).body.error).toBe('invalid_grant');
   });
 });
@@ -397,9 +427,9 @@ describe('Tokens', () => {
     const second = await refresh(s, client, first.body.refresh_token as string);
     expect(second.status).toBe(200);
     expect(s.jlr.refreshes).toBe(2);
-    expect((await mcp(s, second.body.access_token as string)).body.accessToken).toBe(
-      'jlr-access-3',
-    );
+    expect(
+      (await mcp(s, second.body.access_token as string)).body.result.structuredContent.accessToken,
+    ).toBe('jlr-access-3');
   });
 
   it('gives a repeated or racing refresh the same answer instead of spending the token twice', async () => {

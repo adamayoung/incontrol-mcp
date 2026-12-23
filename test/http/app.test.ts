@@ -18,9 +18,10 @@ describe('app', () => {
     expect(res.body).toMatchObject({ status: 'ok', version: '0.1.0' });
   });
 
-  it('does not serve /mcp until sign-in exists', async () => {
+  it('does not serve /mcp or sign-in without a JLR client', async () => {
     const res = await request(start().app).post('/mcp').send({});
     expect(res.status).toBe(404);
+    expect((await request(start().app).get('/authorize')).status).toBe(404);
   });
 
   it('logs requests without their query strings', async () => {

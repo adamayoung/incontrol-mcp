@@ -25,12 +25,17 @@ npm run build        # tsc -> dist/
 5. **Say how old data is.** The car reports when it wants to, and nothing can wake it.
    `SignalSnapshot.reportedAt` belongs in every tool result.
 6. **A missing signal means "not reported"**, never "closed", "off" or zero.
+7. **Refresh JLR's tokens only in `exchangeRefreshToken`**, once per refresh. JLR may revoke the old
+   refresh token, so refreshing anywhere else could leave the client holding a dead one.
 
 ## Layout
 
 ```
 src/config.ts         env vars, validated with zod
-src/http/app.ts       Express app
+src/http/app.ts       Express app; mounts sign-in and /mcp once it's given a JLR client
+src/oauth/            our OAuth server: provider.ts (codes, tokens), router.ts (passphrase and
+                      device-code sign-in), loginPage.ts, sealer.ts
+src/auth/             middleware.ts (bearer tokens only), rate and tool call limits
 src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
 src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, vin.ts
 src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)

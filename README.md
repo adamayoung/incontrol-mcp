@@ -4,7 +4,20 @@ A read-only [MCP](https://modelcontextprotocol.io) server for a Land Rover, usin
 [Data Hub API](https://developer.jlr.com/docs/getting-started). Despite the name, it doesn't use
 the private API behind the InControl app.
 
-**Status:** in development. The server starts and answers `/healthz`; sign-in and tools are next.
+**Status:** in development. Sign-in is built, but isn't served until the JLR client
+is added. Tools are next.
+
+## How sign-in works
+
+1. Your MCP client opens this server's sign-in page, which asks for the server's passphrase.
+2. The page starts a JLR device-code sign-in. You approve it on JLR's site with your Land Rover
+   account, whose password never reaches this server.
+3. The server checks that JLR's token covers the one car in `ALLOWED_VIN`, and refuses it if not.
+   The check runs again on every token refresh, and the setting is checked on every request.
+
+There is no database. JLR's tokens are encrypted with `OAUTH_TOKEN_KEY` inside the tokens your MCP
+client holds. A few are kept in memory for up to 5 minutes, so a lost answer or a repeated refresh
+doesn't end the sign-in. JLR's access tokens last about 5 minutes, so clients refresh often.
 
 ## Development
 

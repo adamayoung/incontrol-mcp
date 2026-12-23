@@ -1,16 +1,16 @@
-import type { DevicePoll, JlrAuthClient, JlrTokens } from '../../src/jlr/auth.js';
 import { JlrError } from '../../src/jlr/errors.js';
+import type { JlrAuth, JlrTokens } from '../../src/jlr/types.js';
+import { VIN } from '../env.js';
 
-/** Made-up VINs. Never put a real one in this repository. */
-export const VIN = 'SALTESTVEHICLE001';
-export const OTHER_VIN = 'SALTESTVEHICLE002';
+/** Made up, like VIN. */
+export const OTHER_VIN = 'SALTEST0000000001';
 
-/** JLR's sign-in server as the OAuth code sees it: an in-memory `JlrAuthClient`. */
+/** JLR's sign-in server as the OAuth code sees it: an in-memory `JlrAuth`. */
 export function fakeJlrAuth() {
   const state = {
     /** What the next device token poll answers. */
     device: 'pending' as 'pending' | 'slow_down' | 'approved' | 'denied' | 'expired',
-    vehicles: [VIN] as string[],
+    vins: [VIN] as string[],
     deviceStarts: 0,
     devicePolls: 0,
     refreshes: 0,
@@ -38,12 +38,15 @@ export function fakeJlrAuth() {
       accessToken: `jlr-access-${state.issued}`,
       refreshToken,
       expiresInSeconds: state.expiresIn,
-      refreshExpiresInSeconds: state.refreshExpiresIn,
-      vehicles: [...state.vehicles],
+      ...(state.refreshExpiresIn === undefined
+        ? {}
+        : { refreshExpiresInSeconds: state.refreshExpiresIn }),
+      vins: [...state.vins],
+      categories: ['status', 'position'],
     };
   };
 
-  const client = {
+  const auth: JlrAuth = {
     async startDeviceAuthorization() {
       await arrive();
       state.deviceStarts += 1;
@@ -56,7 +59,7 @@ export function fakeJlrAuth() {
         intervalSeconds: 5,
       };
     },
-    async pollDeviceToken(deviceCode: string, codeVerifier: string): Promise<DevicePoll> {
+    async pollDeviceToken({ deviceCode, codeVerifier }) {
       await arrive();
       state.devicePolls += 1;
       if (codeVerifier !== deviceCode.replace('device-code', 'verifier')) {
@@ -66,7 +69,7 @@ export function fakeJlrAuth() {
       state.device = 'expired'; // a device code is good for one exchange
       return { status: 'ok', tokens: issueTokens() };
     },
-    async refresh(refreshToken: string) {
+    async refresh(refreshToken) {
       await arrive();
       state.refreshes += 1;
       if (!state.validRefreshTokens.delete(refreshToken)) {
@@ -74,7 +77,7 @@ export function fakeJlrAuth() {
       }
       return issueTokens();
     },
-  } satisfies Pick<JlrAuthClient, 'startDeviceAuthorization' | 'pollDeviceToken' | 'refresh'>;
+  };
 
-  return { client: client, state };
+  return { auth, state };
 }

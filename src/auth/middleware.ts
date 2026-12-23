@@ -1,12 +1,12 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { CallerClient } from '../audit/audit.js';
 import { auditAuth } from '../audit/audit.js';
+import type { JlrSession } from '../jlr/session.js';
 import type { Logger } from '../util/logger.js';
-import type { VehicleSession } from './session.js';
 
 /** Per-request values set by `mcpAuth` on `res.locals`. */
 export interface AuthLocals {
-  session: VehicleSession;
+  session: JlrSession;
   clientKey: string;
   /** Who is calling, for the audit log. */
   client: CallerClient;
@@ -14,8 +14,8 @@ export interface AuthLocals {
 
 /** Bearer token support for /mcp. */
 export interface BearerAuth {
-  /** The vehicle session sealed in a valid access token, or undefined. */
-  sessionFor(token: string): VehicleSession | undefined;
+  /** The JLR session sealed in a valid access token, or undefined. */
+  sessionFor(token: string): JlrSession | undefined;
   /** The OAuth client a valid access token was issued to (fingerprint and name). */
   clientFor?(token: string): { id: string; name?: string } | undefined;
   /** RFC 9728 metadata URL that `WWW-Authenticate` points clients at. */
@@ -23,7 +23,7 @@ export interface BearerAuth {
 }
 
 export interface McpAuthOptions {
-  /** True if this vehicle may be read through the server (the ALLOWED_VINS check). */
+  /** True if this vehicle may be read through the server (the ALLOWED_VIN check). */
   isAllowed: (vin: string) => boolean;
   logger: Logger;
   bearer: BearerAuth;
@@ -46,7 +46,7 @@ export function stripPort(address: string): string {
 }
 
 /**
- * Express middleware that puts the caller's vehicle session on `res.locals` for this request only.
+ * Express middleware that puts the caller's JLR session on `res.locals` for this request only.
  * It comes from a bearer access token this server issued; there is no other way in, because JLR's
  * tokens are short-lived and can't be sent as a fixed header. Runs before the body is parsed, so
  * unauthenticated requests cost almost nothing.

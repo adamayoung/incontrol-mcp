@@ -20,9 +20,9 @@ import type {
 import type { Response } from 'express';
 import { z } from 'zod';
 import { auditAuth } from '../audit/audit.js';
-import { VehicleSession } from '../auth/session.js';
-import type { DeviceAuthorization, JlrAuthClient, JlrTokens } from '../jlr/auth.js';
 import { isJlrError } from '../jlr/errors.js';
+import { JlrSession } from '../jlr/session.js';
+import type { DeviceAuthorization, JlrAuth, JlrTokens } from '../jlr/types.js';
 import type { Logger } from '../util/logger.js';
 import { sendPassphrasePage } from './loginPage.js';
 import { fingerprint, randomId, type TokenSealer } from './sealer.js';
@@ -68,13 +68,14 @@ const CodePayload = z.object({
   id: z.string(),
   exp: z.number(),
 });
-// `v`: the allowed VIN. `at`: JLR access token. `rt`: JLR refresh token.
+// `v`: the allowed VIN. `at`: JLR access token. `c`: the data categories it covers. `rt`: JLR refresh token.
 const AccessPayload = z.object({
   cid: z.string(),
   n: z.string().optional(),
   exp: z.number(),
   v: z.string().min(1),
   at: z.string().min(1),
+  c: z.array(z.string()),
 });
 const RefreshPayload = z.object({
   cid: z.string(),
@@ -108,8 +109,8 @@ export interface JlrOAuthProviderOptions {
   resource: URL;
   /** Exact non-loopback redirect URIs clients may register. */
   redirectUris: readonly string[];
-  jlrAuth: JlrAuthClient;
-  /** True if this vehicle may be read through the server (the ALLOWED_VINS check). */
+  jlrAuth: JlrAuth;
+  /** True if this vehicle may be read through the server (the ALLOWED_VIN check). */
   isAllowed: (vin: string) => boolean;
   logger: Logger;
   accessTokenTtlSeconds: number;
@@ -130,7 +131,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
   readonly #sealer: TokenSealer;
   readonly #resource: string;
   readonly #redirectUris: readonly string[];
-  readonly #jlrAuth: JlrAuthClient;
+  readonly #jlrAuth: JlrAuth;
   readonly #isAllowed: (vin: string) => boolean;
   readonly #logger: Logger;
   readonly #accessTtl: number;
@@ -325,7 +326,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     }
     this.#checkResource(resource);
 
-    // Changing ALLOWED_VINS ends sign-ins for the old vehicle at the next refresh.
+    // Changing ALLOWED_VIN ends sign-ins for the old vehicle at the next refresh.
     if (!this.#isAllowed(token.v)) {
       auditAuth(this.#logger, 'not_allowed', { client: token.cid });
       throw new InvalidGrantError('This vehicle is not allowed on this server');
@@ -363,7 +364,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
       throw new ServerError('Could not reach JLR to refresh the sign-in. Try again.');
     }
     // The vehicle can leave the credential at data.jlr.com after sign-in.
-    if (!tokens.vehicles.some((vin) => this.#isAllowed(vin))) {
+    if (!tokens.vins.some((vin) => this.#isAllowed(vin))) {
       auditAuth(this.#logger, 'not_allowed', { client: token.cid });
       throw new InvalidGrantError('JLR no longer gives this sign-in access to the vehicle');
     }
@@ -372,10 +373,10 @@ export class JlrOAuthProvider implements OAuthServerProvider {
   }
 
   /** The vehicle session carried by a valid access token for this resource, or undefined. */
-  sessionForAccessToken(token: string): VehicleSession | undefined {
+  sessionForAccessToken(token: string): JlrSession | undefined {
     const parsed = AccessPayload.safeParse(this.#sealer.open('access', token));
     if (!parsed.success || parsed.data.exp <= this.#seconds()) return undefined;
-    return new VehicleSession(parsed.data.v, parsed.data.at);
+    return new JlrSession(parsed.data.at, parsed.data.v, parsed.data.c);
   }
 
   /**
@@ -429,6 +430,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
         exp: accessExp,
         v: vin,
         at: jlr.accessToken,
+        c: [...jlr.categories],
       } satisfies z.infer<typeof AccessPayload>),
       token_type: 'Bearer',
       expires_in: accessExp - now,
