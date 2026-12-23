@@ -18,7 +18,7 @@ interface Entry {
  * In-memory, fixed-window counter of failed authentication attempts per client key (IP).
  *
  * Successful requests don't count. Wrong sign-in passphrases and sign-ins refused by
- * ALLOWED_VIN are recorded here.
+ * ALLOWED_VINS are recorded here.
  */
 export class FailedAuthLimiter {
   readonly #limit: number;

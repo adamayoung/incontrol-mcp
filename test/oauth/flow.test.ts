@@ -16,12 +16,12 @@ const PASSPHRASE = 'correct horse battery staple';
 const KEY = randomBytes(32);
 
 /** The real OAuth server and bearer check, in front of a stand-in /mcp that says who called. */
-function setup(allowedVin = VIN, jlr = fakeJlrAuth()) {
+function setup(allowedVins = [VIN], jlr = fakeJlrAuth()) {
   const lines: string[] = [];
   const clock = { now: Date.parse('2026-12-23T12:00:00Z') };
   const now = () => clock.now;
   const logger = createLogger({ level: 'debug', sink: (line) => lines.push(line) });
-  const isAllowed = vinCheck(allowedVin);
+  const isAllowed = vinCheck(allowedVins);
   const oauth = createOAuthServer({
     config: {
       publicUrl: new URL(BASE),
@@ -303,10 +303,14 @@ describe('Sign-in', () => {
 });
 
 describe('The allowed VIN', () => {
-  it('is required: there is no way to allow any vehicle', () => {
-    expect(() => vinCheck(' ')).toThrow();
-    expect(vinCheck(VIN.toLowerCase())(VIN)).toBe(true);
-    expect(vinCheck(VIN)(OTHER_VIN)).toBe(false);
+  it('allows only listed vehicles, and nothing when the list is empty', async () => {
+    expect(vinCheck([VIN.toLowerCase()])(VIN)).toBe(true);
+    expect(vinCheck([VIN])(OTHER_VIN)).toBe(false);
+    for (const empty of [[], ['']]) {
+      expect(vinCheck(empty)(VIN)).toBe(false);
+      expect(vinCheck(empty)('')).toBe(false);
+    }
+    expect((await signIn(setup([]))).poll.status).toBe(403);
   });
 
   it('refuses other vehicles, and tokens naming none, exactly like a declined sign-in', async () => {
@@ -343,7 +347,7 @@ describe('The allowed VIN', () => {
   it('is checked again on every call and refresh, so changing it ends old sign-ins', async () => {
     const s = setup();
     const { client, access, refresh: refreshToken } = await tokens(s);
-    const changed = setup(OTHER_VIN, s.fake);
+    const changed = setup([OTHER_VIN], s.fake);
     expect((await mcp(changed, access)).status).toBe(403);
     expect((await refresh(changed, client, refreshToken)).body.error).toBe('invalid_grant');
     expect(s.jlr.refreshes).toBe(0);

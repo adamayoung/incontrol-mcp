@@ -109,7 +109,7 @@ export interface JlrOAuthProviderOptions {
   /** Exact non-loopback redirect URIs clients may register. */
   redirectUris: readonly string[];
   jlrAuth: JlrAuthClient;
-  /** True if this vehicle may be read through the server (the ALLOWED_VIN check). */
+  /** True if this vehicle may be read through the server (the ALLOWED_VINS check). */
   isAllowed: (vin: string) => boolean;
   logger: Logger;
   accessTokenTtlSeconds: number;
@@ -325,7 +325,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     }
     this.#checkResource(resource);
 
-    // Changing ALLOWED_VIN ends sign-ins for the old vehicle at the next refresh.
+    // Changing ALLOWED_VINS ends sign-ins for the old vehicle at the next refresh.
     if (!this.#isAllowed(token.v)) {
       auditAuth(this.#logger, 'not_allowed', { client: token.cid });
       throw new InvalidGrantError('This vehicle is not allowed on this server');

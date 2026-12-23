@@ -23,7 +23,7 @@ export interface BearerAuth {
 }
 
 export interface McpAuthOptions {
-  /** True if this vehicle may be read through the server (the ALLOWED_VIN check). */
+  /** True if this vehicle may be read through the server (the ALLOWED_VINS check). */
   isAllowed: (vin: string) => boolean;
   logger: Logger;
   bearer: BearerAuth;

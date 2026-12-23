@@ -55,9 +55,8 @@ export function normaliseVin(vin: string): string {
   return vin.trim().toUpperCase();
 }
 
-/** The ALLOWED_VIN check. There is no "allow any": without a VIN the server doesn't start. */
-export function vinCheck(allowedVin: string): (vin: string) => boolean {
-  const allowed = normaliseVin(allowedVin);
-  if (allowed.length === 0) throw new Error('An allowed VIN is required');
-  return (vin) => normaliseVin(vin) === allowed;
+/** The ALLOWED_VINS check. An empty list allows nothing: there is no "allow any vehicle". */
+export function vinCheck(allowedVins: readonly string[]): (vin: string) => boolean {
+  const allowed = new Set(allowedVins.map(normaliseVin).filter((vin) => vin.length > 0));
+  return (vin) => allowed.has(normaliseVin(vin));
 }
