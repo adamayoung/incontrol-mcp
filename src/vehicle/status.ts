@@ -137,11 +137,46 @@ const CHECKS: Record<string, readonly [signal: string, fine: readonly string[]]>
   dieselParticulateFilter: [`${ENGINE}.Diesel.ParticulateFilter.IsLevelLow`, ['CLEAR', 'NORMAL']],
   airbags: ['Vehicle.Body.Crash.Airbag.IsFired', ['SRS_NOT_DEPLOYED']],
   frontImpact: ['Vehicle.Body.Crash.Front.IsImpactDetected', ['FALSE']],
+  // JLR's words are how full it is (BATTERY_1_2) and what it needs (CHARGE, REPLACE).
+  battery12VCharge: [
+    `${BATTERY}.IsBatteryLow`,
+    ['BATTERY_1_1', 'BATTERY_3_4', 'BATTERY_1_2', 'BATTERY_1_4'],
+  ],
+  battery12VHealth: [`${BATTERY}.StateOfHealth`, ['GOOD']],
   frontLeftTyre: [tyre('frontLeft', 'IsPressureLow'), ['NORMAL']],
   frontRightTyre: [tyre('frontRight', 'IsPressureLow'), ['NORMAL']],
   rearLeftTyre: [tyre('rearLeft', 'IsPressureLow'), ['NORMAL']],
   rearRightTyre: [tyre('rearRight', 'IsPressureLow'), ['NORMAL']],
 };
+
+/** Words for "no answer" from sensors that aren't fitted or haven't judged yet. */
+const NO_ANSWER = ['NO_SENSORS', 'NONE'];
+
+const BATTERY_LEVELS: Record<string, string> = {
+  BATTERY_EMPTY: 'empty',
+  BATTERY_LOW: 'low',
+  BATTERY_1_4: 'quarter',
+  BATTERY_1_2: 'half',
+  BATTERY_3_4: 'three quarters',
+  BATTERY_1_1: 'full',
+};
+
+const BATTERY_HEALTH: Record<string, string> = {
+  GOOD: 'good',
+  CHARGE: 'needs charging',
+  RECOVER: 'needs recovery',
+  REPLACE: 'needs replacing',
+};
+
+/** A word in plain English. An unknown one is passed on as the car sent it. */
+function plain(signals: Signals, name: string, words: Record<string, string>): string | null {
+  const word = signals.word(name);
+  if (word === null || NO_ANSWER.includes(word)) return null;
+  const known = words[word];
+  if (known !== undefined) return known;
+  signals.markUnrecognised(name);
+  return word.toLowerCase();
+}
 
 function tyre(corner: Corner, reading: string): string {
   return `Vehicle.Chassis.Axle.${WHEELS[corner]}.Tire.${reading}`;
@@ -153,7 +188,7 @@ export function healthFrom(signals: Signals) {
   const notReported: string[] = [];
   for (const [item, [signal, fine]] of Object.entries(CHECKS)) {
     const word = signals.word(signal);
-    if (word === null || word === 'NO_SENSORS') notReported.push(item);
+    if (word === null || NO_ANSWER.includes(word)) notReported.push(item);
     else if (fine.includes(word)) ok.push(item);
     // JLR's list of warning words is open-ended, so any other word is passed on as a warning.
     else warnings.push({ item, carSays: word.toLowerCase() });
@@ -180,8 +215,8 @@ export function healthFrom(signals: Signals) {
     battery12V: {
       volts: batteryVolts(signals.number(`${BATTERY}.CurrentVoltage`)),
       chargePercent: batteryPercent(signals.number(`${BATTERY}.StateOfCharge`)),
-      level: signals.word(`${BATTERY}.IsBatteryLow`)?.toLowerCase() ?? null,
-      health: signals.word(`${BATTERY}.StateOfHealth`)?.toLowerCase() ?? null,
+      level: plain(signals, `${BATTERY}.IsBatteryLow`, BATTERY_LEVELS),
+      health: plain(signals, `${BATTERY}.StateOfHealth`, BATTERY_HEALTH),
     },
   };
 }

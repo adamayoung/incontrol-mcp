@@ -45,7 +45,8 @@ src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, error
 src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
 src/audit/            one log line per tool call and sign-in event
 src/vehicle/          from JLR's signal names to tool results: signals.ts (checked reads, drops
-                      the VIN and plate), units.ts (range-checked conversions), status.ts (mappers)
+                      the VIN and plate), units.ts (range-checked conversions), status.ts and
+                      journeys.ts (mappers)
 src/tools/            shared.ts (cached reads, freshness), one file per group of tools, index.ts
                       (list of tool modules), result.ts (jsonResult, runTool)
 test/env.ts           settings and made-up ids for tests

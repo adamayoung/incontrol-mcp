@@ -118,8 +118,26 @@ describe('healthFrom', () => {
       serviceDueInMiles: 10_000,
       adBlueRefillDueInMiles: 3000,
       adBlueLitres: 6.2,
-      battery12V: { volts: 12.4, chargePercent: 81, level: 'battery_1_1', health: 'good' },
+      battery12V: { volts: 12.4, chargePercent: 81, level: 'full', health: 'good' },
     });
+  });
+
+  it('puts the 12 V battery in plain words, and in the warnings when it needs something', () => {
+    const battery = (level: string, state: string) =>
+      healthFrom(
+        signalsWith({
+          'Vehicle.LowVoltageBattery.IsBatteryLow': level,
+          'Vehicle.LowVoltageBattery.StateOfHealth': state,
+        }),
+      );
+    const unjudged = battery('BATTERY_1_1', 'NONE');
+    expect(unjudged.battery12V).toMatchObject({ level: 'full', health: null });
+    expect(unjudged.notReported).toEqual(['battery12VHealth']);
+    const failing = battery('BATTERY_LOW', 'REPLACE');
+    expect(failing.battery12V).toMatchObject({ level: 'low', health: 'needs replacing' });
+    expect(failing.warnings.map(({ item }) => item)).toEqual(
+      expect.arrayContaining(['battery12VCharge', 'battery12VHealth']),
+    );
   });
 
   it('passes on a warning word it has not seen before', () => {

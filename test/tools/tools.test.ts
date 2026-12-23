@@ -16,6 +16,7 @@ async function connect(options: Parameters<typeof connectAt>[0] = {}) {
     vehicle: vehicleSnapshot(),
     status: statusSnapshot(),
     location: locationSnapshot(),
+    journeys: { journeys: [], page: 0, totalPages: 0, totalJourneys: 0 },
   });
   return connection;
 }
@@ -27,7 +28,7 @@ describe('every tool', () => {
     const { client, call, lines } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
-      ['get_data_status', 'get_location', 'get_vehicle', ...STATUS_TOOLS].sort(),
+      ['get_data_status', 'get_location', 'get_vehicle', 'list_journeys', ...STATUS_TOOLS].sort(),
     );
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);

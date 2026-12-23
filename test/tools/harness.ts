@@ -17,7 +17,8 @@ export interface JlrAnswers {
   vehicle?: SignalSnapshot | JlrError;
   status?: SignalSnapshot | JlrError;
   location?: SignalSnapshot | JlrError;
-  journeys?: JourneyPage | JlrError;
+  /** A function answers by query, e.g. a different page each time. */
+  journeys?: JourneyPage | JlrError | ((query?: JourneyQuery) => JourneyPage);
 }
 
 /** Build a snapshot from plain values, e.g. `snapshot({ 'Vehicle.Body.Hood.IsOpen': 'FALSE' })`. */
@@ -53,7 +54,8 @@ export async function connect(
     getLocation: () => answer('location', answers.location),
     listJourneys: (query) => {
       journeyQueries.push(query);
-      return answer('journeys', answers.journeys);
+      const { journeys } = answers;
+      return answer('journeys', typeof journeys === 'function' ? journeys(query) : journeys);
     },
   };
 
