@@ -19,6 +19,8 @@ function cached(
     kind,
     // Wrapped before it is kept, which drops the VIN and plate.
     load: async () => new Signals(await load()),
+    // JLR answers with nothing until it has data for the car, which could be a minute later.
+    keep: (signals) => signals.names.length > 0,
   });
 }
 

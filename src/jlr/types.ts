@@ -109,8 +109,10 @@ export interface JourneyPage {
   journeys: readonly Journey[];
   /** From 0. */
   page: number;
+  /** At least this many: JLR may leave its counts out, and then a full page implies one more. */
   totalPages: number;
-  totalJourneys: number;
+  /** Missing when JLR gives no count and this page can't tell. */
+  totalJourneys?: number;
 }
 
 /** JLR's REST API, bound to one session's token and car. Read-only. */

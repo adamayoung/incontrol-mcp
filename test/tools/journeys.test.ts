@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JlrError } from '../../src/jlr/errors.js';
+import { parseJourneys } from '../../src/jlr/payloads.js';
 import type { Journey, JourneyPage, JourneyQuery } from '../../src/jlr/types.js';
 import { journeyFrom, ukMidnight } from '../../src/vehicle/journeys.js';
 import { audits, connect, expectNoSecrets } from './harness.js';
@@ -87,6 +88,31 @@ describe('list_journeys', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each([
+    [250, [0, 1, 2], 250],
+    [200, [0, 1, 2], 200],
+  ])('reads on to the newest of %i when JLR gives no counts', async (total, pages, counted) => {
+    const { call, answers, journeyQueries } = await connect();
+    answers.journeys = (query) => {
+      const { journeys, page } = pagesOf(total)(query);
+      return parseJourneys({ items: journeys }, page, 100);
+    };
+    const result = await call('list_journeys', { limit: 1 });
+    expect(starts(result)).toEqual([startOf(total - 1)]);
+    expect(result.structuredContent).toMatchObject({ totalJourneys: counted });
+    expect(journeyQueries.map((query) => query?.page)).toEqual(pages);
+  });
+
+  it('gives up on an endless list instead of calling old journeys the newest', async () => {
+    const { call, answers, calls } = await connect();
+    answers.journeys = ({ page = 0 } = {}) =>
+      parseJourneys({ items: pagesOf(100)({ size: 100 }).journeys }, page, 100);
+    const result = await call('list_journeys');
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).toMatch(/shorter period/);
+    expect(calls).toHaveLength(20);
+  });
+
   it('asks for whole UK days', async () => {
     const { call, answers, journeyQueries } = await connect();
     answers.journeys = pagesOf(0);
@@ -123,6 +149,10 @@ describe('journeyFrom', () => {
     expect(journeyFrom(metres).miles).toBeNull();
     const short = { ...journey(0), distance: { value: 2000, unit: 'km' } };
     expect(journeyFrom(short).miles).toBeNull();
+  });
+
+  it('drops a distance it has no time to check against', () => {
+    expect(journeyFrom({ distance: { value: 3200, unit: 'km' } }).miles).toBeNull();
   });
 
   it('reads miles, litres and a bare duration, and refuses kWh and unknown units', () => {

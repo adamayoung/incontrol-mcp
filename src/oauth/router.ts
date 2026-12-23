@@ -38,11 +38,11 @@ export interface OAuthServerOptions {
 }
 
 const PassphraseForm = z.object({
-  request: z.string().min(1).max(4096),
+  request: z.string().min(1).max(8192),
   passphrase: z.string().max(256).default(''),
 });
 
-const DeviceForm = z.object({ device: z.string().min(1).max(8192) });
+const DeviceForm = z.object({ device: z.string().min(1).max(12_288) });
 
 /**
  * The server's own OAuth 2.1 authorization server. Sign-in has two steps on our page: the

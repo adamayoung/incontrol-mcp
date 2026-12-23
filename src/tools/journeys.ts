@@ -10,6 +10,8 @@ import type { ToolModule } from './types.js';
 
 /** JLR's largest page, so most questions take one call. */
 const PAGE_SIZE = 100;
+/** Pages read to find the newest journeys when JLR doesn't say how many there are. */
+const MAX_PAGES = 20;
 /** At most half a page: the newest journeys are then always on the last two pages. */
 const MAX_LIMIT = 50;
 
@@ -65,9 +67,20 @@ async function newestPages(
   const first = await readPage(context, period, 0);
   const { journeys, totalPages } = first.value;
   if (totalPages <= 1 || newestFirst(journeys)[0] === journeys[0]) return [first];
-  const last = await readPage(context, period, totalPages - 1);
+  let index = totalPages - 1;
+  let last = await readPage(context, period, index);
+  for (let reads = 2; last.value.totalPages > index + 1; reads += 1) {
+    if (reads >= MAX_PAGES) {
+      throw new JlrError(
+        'invalid',
+        'Too many journeys to find the newest. Ask for a shorter period with from and to.',
+      );
+    }
+    index = last.value.totalPages - 1;
+    last = await readPage(context, period, index);
+  }
   if (last.value.journeys.length >= limit) return [last];
-  return [last, totalPages === 2 ? first : await readPage(context, period, totalPages - 2)];
+  return [last, index === 1 ? first : await readPage(context, period, index - 1)];
 }
 
 export const journeyTools: ToolModule = {
@@ -112,7 +125,8 @@ export const journeyTools: ToolModule = {
               {
                 journeys,
                 listed: journeys.length,
-                totalJourneys: oldest.value.totalJourneys,
+                // The newest page knows best, and may be the only one that can tell.
+                totalJourneys: pages[0]?.value.totalJourneys ?? null,
                 milesListed:
                   distances.length === 0
                     ? null

@@ -13,7 +13,8 @@ const MAX_DEPTH = 20;
 
 /**
  * Flatten JLR's nested answer into signals. A reading is either a bare value at its place in the
- * tree, or an object with a `value`. A `Timestamp` beside readings dates the ones around it.
+ * tree, or an object with a `value`. A `Timestamp` beside readings dates the ones around it. One we
+ * can't read is kept as a signal, so its readings don't pass for being as new as the answer.
  */
 export function parseSnapshot(body: unknown): SignalSnapshot {
   if (!isObject(body)) throw new JlrError('upstream', 'Unexpected answer from JLR');
@@ -35,9 +36,11 @@ export function parseSnapshot(body: unknown): SignalSnapshot {
       });
       return;
     }
-    const own = isoTime(node.Timestamp) ?? timestamp;
+    const dated = isObject(node.Timestamp) ? node.Timestamp.value : node.Timestamp;
+    const own = isoTime(dated) ?? timestamp;
     for (const [key, child] of Object.entries(node)) {
-      if (key !== 'Timestamp') walk(child, `${name}.${key}`, own, depth + 1);
+      if (key !== 'Timestamp' || isoTime(dated) === undefined)
+        walk(child, `${name}.${key}`, own, depth + 1);
     }
   };
   walk(body.Vehicle, 'Vehicle', undefined, 0);
@@ -46,17 +49,24 @@ export function parseSnapshot(body: unknown): SignalSnapshot {
   return { ...(reportedAt === undefined ? {} : { reportedAt }), signals };
 }
 
-export function parseJourneys(body: unknown, requestedPage: number): JourneyPage {
+/** `size` is the page size asked for: a full page may not be the last. */
+export function parseJourneys(body: unknown, requestedPage: number, size: number): JourneyPage {
   if (!isObject(body) || !Array.isArray(body.items)) {
     throw new JlrError('upstream', 'Unexpected answer from JLR');
   }
   const journeys = body.items.filter(isObject).map(parseJourney);
   const page = isObject(body.page) ? body.page : {};
+  const isFull = body.items.length >= size;
+  const totalJourneys =
+    count(page.totalElements) ?? (isFull ? undefined : requestedPage * size + body.items.length);
   return {
     journeys,
     page: count(page.currentPage) ?? requestedPage,
-    totalPages: count(page.totalPages) ?? requestedPage + 1,
-    totalJourneys: count(page.totalElements) ?? journeys.length,
+    // Without any count, a full page only says that there may be one more.
+    totalPages:
+      count(page.totalPages) ??
+      (totalJourneys === undefined ? requestedPage + 2 : Math.ceil(totalJourneys / size)),
+    ...(totalJourneys === undefined ? {} : { totalJourneys }),
   };
 }
 
@@ -100,10 +110,18 @@ function numeric(value: unknown): number | undefined {
 }
 
 function count(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+  const number = numeric(value);
+  return number !== undefined && Number.isInteger(number) && number >= 0 ? number : undefined;
 }
 
+/** ISO text, or epoch milliseconds as a number or text. */
 function isoTime(value: unknown): string | undefined {
+  const epoch = numeric(value);
+  if (epoch !== undefined) {
+    // Anything before 2015 is seconds or a placeholder, not a time this service could send.
+    const isTime = epoch >= Date.UTC(2015, 0) && epoch <= Date.UTC(2100, 0);
+    return isTime ? new Date(epoch).toISOString() : undefined;
+  }
   if (typeof value !== 'string') return undefined;
   const time = Date.parse(value);
   return Number.isNaN(time) ? undefined : new Date(time).toISOString();
