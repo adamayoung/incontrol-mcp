@@ -122,16 +122,16 @@ function converted(
 
 /**
  * A journey's distance in miles. JLR labels the odometer km while sending metres, so a distance
- * that would need an impossible speed is dropped.
+ * that would need an impossible speed is dropped, and so is one with no time to check it against.
  */
 export function journeyMiles(
   distance: Quantity | undefined,
   minutes: number | null,
 ): number | null {
   const km = within(converted(distance, KM_PER, 'km'), 0, 5000);
-  if (km === null) return null;
+  if (km === null || minutes === null) return null;
   // Times are to the second and distances rounded, so very short trips get a kilometre's grace.
-  if (minutes !== null && km > (minutes / 60) * MAX_KMH + 1) return null;
+  if (km > (minutes / 60) * MAX_KMH + 1) return null;
   return round(km / KM_PER_MILE, 1);
 }
 

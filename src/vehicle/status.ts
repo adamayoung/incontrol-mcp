@@ -65,8 +65,11 @@ export function securityFrom(signals: Signals) {
   openings.roof = signals.flag('Vehicle.Body.Roof.IsOpen', OPEN, CLOSED);
 
   const alarm = alarmFrom(signals);
-  const doorsLocked =
-    signals.flag('Vehicle.Body.Door.Lock.Status', LOCKED, UNLOCKED) ?? allOf(Object.values(locks));
+  const overall = signals.flag('Vehicle.Body.Door.Lock.Status', LOCKED, UNLOCKED);
+  const byDoor = allOf(Object.values(locks));
+  // One door that reads unlocked outweighs an overall "locked".
+  const conflict = overall === true && byDoor === false;
+  const doorsLocked = conflict ? false : (overall ?? byDoor);
   const { yes, no, notReported } = sortReadings(openings);
 
   return {
@@ -78,7 +81,13 @@ export function securityFrom(signals: Signals) {
             'The locks read unlocked but the alarm reads armed. The car only arms once locked, ' +
             'so it is probably locked.',
         }
-      : {}),
+      : conflict
+        ? {
+            lockNote:
+              'The car reads locked overall but at least one door reads unlocked (see doorLocks), ' +
+              'so check the car.',
+          }
+        : {}),
     doorLocks: locks,
     bootLocked: signals.flag('Vehicle.Body.Trunk.Rear.IsLocked', LOCKED, UNLOCKED),
     alarm,
@@ -127,26 +136,29 @@ export function fuelFrom(signals: Signals) {
   };
 }
 
+/** The `Is...` signals usually send a word, but the name allows a plain yes or no too. */
+const FINE = ['NORMAL', 'FALSE'];
+
 /** Health warnings: the signal, and the words that mean all is well. */
 const CHECKS: Record<string, readonly [signal: string, fine: readonly string[]]> = {
-  engineOil: [`${ENGINE}.EngineOil.IsLevelLow`, ['NORMAL']],
-  engineCoolant: [`${ENGINE}.EngineCoolant.IsLevelLow`, ['NORMAL']],
-  brakeFluid: ['Vehicle.Chassis.Brake.FluidLevel.IsLevelLow', ['NORMAL']],
-  washerFluid: ['Vehicle.Body.Windshield.Front.WasherFluid.IsLevelLow', ['NORMAL']],
-  adBlue: [`${ENGINE}.DieselExhaustFluid.IsLevelLow`, ['NORMAL']],
-  dieselParticulateFilter: [`${ENGINE}.Diesel.ParticulateFilter.IsLevelLow`, ['CLEAR', 'NORMAL']],
-  airbags: ['Vehicle.Body.Crash.Airbag.IsFired', ['SRS_NOT_DEPLOYED']],
+  engineOil: [`${ENGINE}.EngineOil.IsLevelLow`, FINE],
+  engineCoolant: [`${ENGINE}.EngineCoolant.IsLevelLow`, FINE],
+  brakeFluid: ['Vehicle.Chassis.Brake.FluidLevel.IsLevelLow', FINE],
+  washerFluid: ['Vehicle.Body.Windshield.Front.WasherFluid.IsLevelLow', FINE],
+  adBlue: [`${ENGINE}.DieselExhaustFluid.IsLevelLow`, FINE],
+  dieselParticulateFilter: [`${ENGINE}.Diesel.ParticulateFilter.IsLevelLow`, ['CLEAR', ...FINE]],
+  airbags: ['Vehicle.Body.Crash.Airbag.IsFired', ['SRS_NOT_DEPLOYED', 'FALSE']],
   frontImpact: ['Vehicle.Body.Crash.Front.IsImpactDetected', ['FALSE']],
   // JLR's words are how full it is (BATTERY_1_2) and what it needs (CHARGE, REPLACE).
   battery12VCharge: [
     `${BATTERY}.IsBatteryLow`,
-    ['BATTERY_1_1', 'BATTERY_3_4', 'BATTERY_1_2', 'BATTERY_1_4'],
+    ['BATTERY_1_1', 'BATTERY_3_4', 'BATTERY_1_2', 'BATTERY_1_4', 'FALSE'],
   ],
   battery12VHealth: [`${BATTERY}.StateOfHealth`, ['GOOD']],
-  frontLeftTyre: [tyre('frontLeft', 'IsPressureLow'), ['NORMAL']],
-  frontRightTyre: [tyre('frontRight', 'IsPressureLow'), ['NORMAL']],
-  rearLeftTyre: [tyre('rearLeft', 'IsPressureLow'), ['NORMAL']],
-  rearRightTyre: [tyre('rearRight', 'IsPressureLow'), ['NORMAL']],
+  frontLeftTyre: [tyre('frontLeft', 'IsPressureLow'), FINE],
+  frontRightTyre: [tyre('frontRight', 'IsPressureLow'), FINE],
+  rearLeftTyre: [tyre('rearLeft', 'IsPressureLow'), FINE],
+  rearRightTyre: [tyre('rearRight', 'IsPressureLow'), FINE],
 };
 
 /** Words for "no answer" from sensors that aren't fitted or haven't judged yet. */
@@ -159,6 +171,8 @@ const BATTERY_LEVELS: Record<string, string> = {
   BATTERY_1_2: 'half',
   BATTERY_3_4: 'three quarters',
   BATTERY_1_1: 'full',
+  TRUE: 'low',
+  FALSE: 'not low',
 };
 
 const BATTERY_HEALTH: Record<string, string> = {
@@ -231,15 +245,15 @@ export function locationFrom(signals: Signals) {
   if (latitude === 0 && longitude === 0) return null;
   const heading = signals.number(`${place}.Heading`);
   const fixTime = `${place}.Timestamp`;
+  const fix = signals.text(fixTime) ?? signals.number(fixTime);
   return {
     latitude,
     longitude,
     headingDegrees: heading !== null && heading >= 0 && heading <= 360 ? heading : null,
-    // The fix's own time where there is one: the answer's is when JLR last updated it.
+    // The fix's own time where there is one: the answer's is when JLR last updated it. A fix time
+    // we can't read leaves the age unknown.
     locatedAt:
-      isoTime(signals.text(fixTime) ?? signals.number(fixTime)) ??
-      signals.takenAt(`${place}.Latitude`) ??
-      signals.reportedAt,
+      fix === null ? (signals.takenAt(`${place}.Latitude`) ?? signals.reportedAt) : isoTime(fix),
   };
 }
 

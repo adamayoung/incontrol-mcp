@@ -34,6 +34,8 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** Our access tokens end this long before JLR's, so clients refresh before JLR says no. */
 const ACCESS_MARGIN_SECONDS = 60;
 const MIN_ACCESS_SECONDS = 30;
+/** Leaves the sealed request room in the sign-in form's fields. */
+const MAX_STATE_BYTES = 2048;
 /** A refresh token presented again within this window gets the same answer (see #refreshes). */
 const REFRESH_REPLAY_MS = 5 * 60 * 1000;
 
@@ -94,6 +96,12 @@ export type DeviceSignIn = z.infer<typeof DevicePayload>;
  */
 export const SIGN_IN_REPLAY_MS = 5 * 60 * 1000;
 
+/** Tokens as issued, with the end of the access token (seconds since epoch). */
+interface Issued {
+  tokens: OAuthTokens;
+  accessExp: number;
+}
+
 /** A finished JLR sign-in, ready to be exchanged for our tokens. */
 export interface SignedIn {
   /** The allowed VIN, which JLR's token was checked to cover. */
@@ -148,7 +156,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
    * JLR a refresh token the first already spent, and the sign-in would end. Holds the issued
    * tokens for at most a few minutes, in memory.
    */
-  readonly #refreshes = new Map<string, { until: number; result: Promise<OAuthTokens> }>();
+  readonly #refreshes = new Map<string, { until: number; result: Promise<Issued> }>();
 
   constructor(options: JlrOAuthProviderOptions) {
     this.#sealer = options.sealer;
@@ -208,11 +216,15 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     if (params.codeChallenge.length < 43 || params.codeChallenge.length > 128) {
       throw new InvalidRequestError('code_challenge must be an S256 challenge');
     }
+    // It has to come back unchanged, so one that's too long is refused, never shortened.
+    if (Buffer.byteLength(params.state ?? '') > MAX_STATE_BYTES) {
+      throw new InvalidRequestError(`state must be at most ${MAX_STATE_BYTES} bytes`);
+    }
     const request: AuthorizationRequest = {
       cid: fingerprint(client.client_id),
       r: params.redirectUri,
       cc: params.codeChallenge,
-      st: params.state?.slice(0, 1024),
+      st: params.state,
       n: client.client_name,
       exp: this.#seconds() + REQUEST_TTL_SECONDS,
     };
@@ -307,7 +319,8 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     this.#signIns.delete(code.id);
     const { vin, tokens, issuedAt } = held.signedIn;
     return Promise.resolve(
-      this.#issueTokens(code.cid, client.client_name, vin, tokens, Math.floor(issuedAt / 1000)),
+      this.#issueTokens(code.cid, client.client_name, vin, tokens, Math.floor(issuedAt / 1000))
+        .tokens,
     );
   }
 
@@ -337,19 +350,18 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     const pending = this.#refreshes.get(key);
     if (pending !== undefined) {
       this.#logger.info('oauth refresh repeated; reusing the result', { client: token.cid });
-      return pending.result;
+      const { tokens, accessExp } = await pending.result;
+      // Count from now. One that has ended still carries the refresh token the client needs next.
+      return { ...tokens, expires_in: this.#secondsUntil(accessExp) };
     }
     const result = this.#refresh(token, client.client_name);
     this.#refreshes.set(key, { until: this.#now() + REFRESH_REPLAY_MS, result });
     // A failure isn't worth repeating: let the next attempt ask JLR again.
     result.catch(() => this.#refreshes.delete(key));
-    return result;
+    return (await result).tokens;
   }
 
-  async #refresh(
-    token: z.infer<typeof RefreshPayload>,
-    name: string | undefined,
-  ): Promise<OAuthTokens> {
+  async #refresh(token: z.infer<typeof RefreshPayload>, name: string | undefined): Promise<Issued> {
     let tokens: JlrTokens;
     try {
       tokens = await this.#jlrAuth.refresh(token.rt);
@@ -410,11 +422,17 @@ export class JlrOAuthProvider implements OAuthServerProvider {
     vin: string,
     jlr: JlrTokens,
     jlrIssuedAt: number,
-  ): OAuthTokens {
+  ): Issued {
     const now = this.#seconds();
-    const accessExp = Math.max(
-      now + MIN_ACCESS_SECONDS,
-      Math.min(now + this.#accessTtl, jlrIssuedAt + jlr.expiresInSeconds - ACCESS_MARGIN_SECONDS),
+    const jlrAccessExp = jlrIssuedAt + jlr.expiresInSeconds;
+    // Never past JLR's own end: a client refreshes an ended token by itself, but an ended JLR
+    // token inside a live one would send the user back to sign in.
+    const accessExp = Math.min(
+      jlrAccessExp,
+      Math.max(
+        now + MIN_ACCESS_SECONDS,
+        Math.min(now + this.#accessTtl, jlrAccessExp - ACCESS_MARGIN_SECONDS),
+      ),
     );
     // JLR documents 14 days; accounts have been seen with no expiry (reported as absent or 0).
     const jlrRefreshTtl = jlr.refreshExpiresInSeconds ?? 0;
@@ -423,7 +441,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
       jlrRefreshTtl > 0 ? jlrIssuedAt + jlrRefreshTtl : Number.POSITIVE_INFINITY,
     );
     const n = name?.slice(0, 100);
-    return {
+    const tokens: OAuthTokens = {
       access_token: this.#sealer.seal('access', {
         cid,
         n,
@@ -433,7 +451,7 @@ export class JlrOAuthProvider implements OAuthServerProvider {
         c: [...jlr.categories],
       } satisfies z.infer<typeof AccessPayload>),
       token_type: 'Bearer',
-      expires_in: accessExp - now,
+      expires_in: this.#secondsUntil(accessExp),
       refresh_token: this.#sealer.seal('refresh', {
         cid,
         n,
@@ -442,6 +460,12 @@ export class JlrOAuthProvider implements OAuthServerProvider {
         rt: jlr.refreshToken,
       } satisfies z.infer<typeof RefreshPayload>),
     };
+    return { tokens, accessExp };
+  }
+
+  /** For `expires_in`. At least 1, since some clients take 0 to mean "never". */
+  #secondsUntil(exp: number): number {
+    return Math.max(1, exp - this.#seconds());
   }
 
   /** Forget finished refreshes and unexchanged sign-ins whose time is up. */

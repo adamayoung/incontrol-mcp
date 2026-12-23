@@ -71,7 +71,7 @@ export class JlrDataApi implements JlrApi {
     const params: Record<string, string> = { page: String(page), size: String(size) };
     if (from !== undefined) params.from = utc(from);
     if (to !== undefined) params.to = utc(to);
-    return parseJourneys(await this.#get('journeys', '/journeys', params), page);
+    return parseJourneys(await this.#get('journeys', '/journeys', params), page, size);
   }
 
   async #get(label: string, path: string, params: Record<string, string> = {}): Promise<unknown> {

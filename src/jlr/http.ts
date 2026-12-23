@@ -47,11 +47,13 @@ export class JlrHttp {
   }
 
   async send(request: JlrRequest): Promise<Response> {
+    const { origin } = request.url;
+    // What this request sends. Another one may store a newer nonce while it is under way.
+    const sent = this.#nonces.get(origin);
     const first = await this.#attempt(request);
     if (!request.dpop) return first;
-    const { origin } = request.url;
     const nonce = first.headers.get('DPoP-Nonce');
-    if (nonce === null || nonce === this.#nonces.get(origin)) return first;
+    if (nonce === null || nonce === sent) return first;
     this.#nonces.set(origin, nonce);
     // Refused for want of this nonce: the request wasn't processed, so it's safe to repeat once.
     return (await wantsNonce(first)) ? this.#attempt(request) : first;

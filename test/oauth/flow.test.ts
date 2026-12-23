@@ -80,7 +80,13 @@ function hidden(html: string, name: string): string {
 }
 
 /** Register, authorize and enter the passphrase: the approve page. */
-async function start(s: Setup, passphrase = PASSPHRASE, callback = CLAUDE, scope?: string) {
+async function start(
+  s: Setup,
+  passphrase = PASSPHRASE,
+  callback = CLAUDE,
+  scope?: string,
+  state = 'xyz',
+) {
   const client = (await register(s, [callback])).body.client_id as string;
   const verifier = randomBytes(32).toString('base64url');
   const page = await request(s.app)
@@ -92,7 +98,7 @@ async function start(s: Setup, passphrase = PASSPHRASE, callback = CLAUDE, scope
       ...(scope === undefined ? {} : { scope }),
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
-      state: 'xyz',
+      state,
       resource: RESOURCE,
     });
   const login = await post(s, '/login', { request: hidden(page.text, 'request'), passphrase });
@@ -324,6 +330,29 @@ describe('Sign-in', () => {
     expect((poll.body.redirect as string).length).toBeLessThan(1000);
   });
 
+  it('returns a long state unchanged, and refuses one too long to carry', async () => {
+    const s = setup();
+    const state = 'é"'.repeat(680);
+    const { login } = await start(s, PASSPHRASE, CLAUDE, undefined, state);
+    s.jlr.device = 'approved';
+    const poll = await post(s, '/login/poll', { device: hidden(login.text, 'device') });
+    expect(new URL(poll.body.redirect as string).searchParams.get('state')).toBe(state);
+
+    const client = (await register(s)).body.client_id as string;
+    const refused = await request(s.app)
+      .get('/authorize')
+      .query({
+        response_type: 'code',
+        client_id: client,
+        redirect_uri: CLAUDE,
+        code_challenge: 'a'.repeat(43),
+        code_challenge_method: 'S256',
+        state: 'x'.repeat(2049),
+      });
+    expect(refused.status).toBe(302);
+    expect(refused.headers.location).toContain('error=invalid_request');
+  });
+
   it('works without the script, through the "I\'ve approved it" button', async () => {
     const s = setup();
     const device = hidden((await start(s)).login.text, 'device');
@@ -467,6 +496,31 @@ describe('Tokens', () => {
     const expired = await mcp(s, access);
     expect(expired.status).toBe(401);
     expect(expired.headers['www-authenticate']).toContain('invalid_token');
+  });
+
+  it("never outlives JLR's token, however late the sign-in is finished", async () => {
+    const s = setup();
+    const { client, verifier, device } = await signIn(s);
+    s.clock.now += 290_000;
+    const late = await post(s, '/login/poll', { device });
+    const res = await exchange(s, client, verifier, late.body.redirect as string);
+    expect(res.body.expires_in).toBe(10);
+    s.clock.now += 10_000;
+    expect((await mcp(s, res.body.access_token as string)).status).toBe(401);
+    expect((await refresh(s, client, res.body.refresh_token as string)).status).toBe(200);
+  });
+
+  it('counts a repeated refresh from now, and keeps it usable after its token ends', async () => {
+    const s = setup();
+    const { client, refresh: refreshToken } = await tokens(s);
+    expect((await refresh(s, client, refreshToken)).body.expires_in).toBe(240);
+    s.clock.now += 100_000;
+    expect((await refresh(s, client, refreshToken)).body.expires_in).toBe(140);
+    s.clock.now += 170_000;
+    const ended = await refresh(s, client, refreshToken);
+    expect(ended.body.expires_in).toBe(1);
+    expect(s.jlr.refreshes).toBe(1);
+    expect((await refresh(s, client, ended.body.refresh_token as string)).status).toBe(200);
   });
 
   it('refuses a wrong PKCE verifier and another client', async () => {

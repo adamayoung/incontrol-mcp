@@ -3,6 +3,8 @@ import { loadConfig } from '../../src/config.js';
 import { createJlrClient } from '../../src/jlr/client.js';
 import { JlrSession } from '../../src/jlr/session.js';
 import { createLogger } from '../../src/util/logger.js';
+import { Signals } from '../../src/vehicle/signals.js';
+import { locationFrom } from '../../src/vehicle/status.js';
 import { ENV, VIN } from '../env.js';
 import { fakeJlr } from './fakeJlr.js';
 
@@ -130,6 +132,44 @@ describe('JLR data', () => {
     });
   });
 
+  it.each([
+    ['wrapped', { value: '2026-12-09T10:00:00Z' }],
+    ['epoch text', '1796810400000'],
+    ['epoch', 1796810400000],
+  ])('reads a fix time sent as %s', async (_form, Timestamp) => {
+    const { signIn, state } = setup();
+    const { api } = await signIn();
+    state.data.set('/location', { Vehicle: { CurrentLocation: { Latitude: 1.5, Timestamp } } });
+    expect(Object.fromEntries((await api.getLocation()).signals)).toEqual({
+      'Vehicle.CurrentLocation.Latitude': { value: 1.5, timestamp: '2026-12-09T10:00:00.000Z' },
+    });
+  });
+
+  it('keeps a fix time it cannot read, so the age is not taken from the answer', async () => {
+    const { signIn, state } = setup();
+    const { api } = await signIn();
+    state.data.set('/location', {
+      timestamp: '2026-12-09T11:30:00Z',
+      Vehicle: { CurrentLocation: { Latitude: 1.5, Longitude: 1, Timestamp: 'soon' } },
+    });
+    const location = locationFrom(new Signals(await api.getLocation()));
+    expect(location).toMatchObject({ latitude: 1.5, locatedAt: null });
+  });
+
+  it.each([
+    ['as text', { totalPages: '3', totalElements: '250' }, 100, 3, 250],
+    ['without pages', { totalElements: 250 }, 100, 3, 250],
+    ['not at all, on a full page', undefined, 100, 2, undefined],
+    ['not at all, on a part page', undefined, 40, 1, 40],
+  ])('reads page counts sent %s', async (_how, page, items, totalPages, totalJourneys) => {
+    const { signIn, state } = setup();
+    const { api } = await signIn();
+    state.data.set('/journeys', { items: Array.from({ length: items }, () => ({})), page });
+    const result = await api.listJourneys({ size: 100 });
+    expect(result.totalPages).toBe(totalPages);
+    expect(result.totalJourneys).toBe(totalJourneys);
+  });
+
   it('answers an empty snapshot when the car has sent nothing', async () => {
     const { signIn, state } = setup();
     const { api } = await signIn();
@@ -232,6 +272,17 @@ describe('JLR data', () => {
     expect(state.requests).toHaveLength(before + 2);
     await api.getStatus();
     expect(state.requests).toHaveLength(before + 3);
+  });
+
+  it('repeats every request that a new nonce catches in parallel', async () => {
+    const { signIn, state } = setup();
+    state.nonce = 'n1';
+    const { api } = await signIn();
+    state.data.set('/status', { Vehicle: {} });
+    state.data.set('/location', { Vehicle: {} });
+    await api.getStatus();
+    state.nonce = 'n2';
+    await expect(Promise.all([api.getStatus(), api.getLocation()])).resolves.toHaveLength(2);
   });
 
   it('logs no VIN, token or reading', async () => {

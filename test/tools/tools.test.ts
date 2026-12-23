@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JlrError } from '../../src/jlr/errors.js';
 import { VIN } from '../env.js';
 import { locationSnapshot, PLATE, statusSnapshot, vehicleSnapshot } from '../vehicle/fixtures.js';
-import { audits, connect as connectAt, expectNoSecrets } from './harness.js';
+import { audits, connect as connectAt, expectNoSecrets, snapshot } from './harness.js';
 
 const NOW = Date.parse('2026-12-23T09:15:00Z');
 const STATUS_TOOLS = ['get_security_status', 'get_fuel_and_range', 'get_vehicle_health'];
@@ -139,5 +139,13 @@ describe('get_data_status', () => {
       statusAllowed: false,
       permittedCategories: ['position'],
     });
+  });
+
+  it('asks again after an empty answer instead of keeping it for a day', async () => {
+    const { call, answers } = await connectAt();
+    answers.vehicle = snapshot({});
+    expect((await call('get_vehicle')).structuredContent).toMatchObject({ brand: null });
+    answers.vehicle = snapshot({ 'Vehicle.VehicleIdentification.Brand': 'Land Rover' });
+    expect((await call('get_vehicle')).structuredContent).toMatchObject({ brand: 'Land Rover' });
   });
 });

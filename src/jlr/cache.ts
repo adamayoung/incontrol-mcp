@@ -31,6 +31,8 @@ export interface CacheGet<T> {
   /** Tells apart entries of one kind, e.g. a journeys page. */
   key?: string;
   load: () => Promise<T>;
+  /** False for an answer not worth reusing, such as an empty one. Default: keep everything. */
+  keep?: (value: T) => boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ export class JlrCache {
     try {
       const value = (await flight) as T;
       const at = this.#now();
-      this.#set(fullKey, value, at);
+      if (request.keep?.(value) ?? true) this.#set(fullKey, value, at);
       return { value, asOf: at, fromCache: false, stale: false };
     } catch (error) {
       if (entry !== undefined && isJlrError(error, 'rate_limited')) {

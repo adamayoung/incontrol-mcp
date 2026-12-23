@@ -74,7 +74,9 @@ echo "Plan:         $PLAN_ID ($LOCATION)"
 # The Deploy workflow and this script both write the web app; overlapping, the later write can
 # restore stale app settings. Wait for any running deploy first.
 for i in $(seq 1 40); do
-  [[ -z "$(gh run list --repo "$REPO" --workflow deploy.yml --status in_progress --json databaseId --jq '.[].databaseId')" ]] && break
+  # Assigned on its own line: a failure inside [[ ]] would read as "nothing running".
+  RUNNING="$(gh run list --repo "$REPO" --workflow deploy.yml --status in_progress --json databaseId --jq '.[].databaseId')"
+  [[ -z "$RUNNING" ]] && break
   [[ $i -lt 40 ]] || { echo "a Deploy run is still in progress; try again when it finishes" >&2; exit 1; }
   [[ $i -gt 1 ]] || echo "==> Waiting for the running Deploy workflow to finish"
   sleep 15
@@ -103,7 +105,8 @@ fi
 read -r OWNER_ID REPO_ID < <(gh api "repos/$REPO" --jq '"\(.owner.id) \(.id)"')
 SUBJECT="repo:${REPO%%/*}@$OWNER_ID/${REPO#*/}@$REPO_ID:environment:$GH_ENVIRONMENT"
 echo "==> Federated credential $SUBJECT"
-if [[ -z "$(az ad app federated-credential list --id "$CLIENT_ID" --query "[?subject=='$SUBJECT'].name" -o tsv)" ]]; then
+FEDERATED="$(az ad app federated-credential list --id "$CLIENT_ID" --query "[?subject=='$SUBJECT'].name" -o tsv)"
+if [[ -z "$FEDERATED" ]]; then
   az ad app federated-credential create --id "$CLIENT_ID" -o none --parameters "{
     \"name\": \"github-$GH_ENVIRONMENT\",
     \"issuer\": \"https://token.actions.githubusercontent.com\",
@@ -125,7 +128,9 @@ if [[ -n "$APP_NAME" ]]; then
   [[ "$IMAGE" == DOCKER\|* ]] && params+=("image=${IMAGE#DOCKER|}")
   setting() { az webapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$1'].value | [0]" -o tsv; }
   JLR_CLIENT_ID="${JLR_CLIENT_ID-$(setting JLR_CLIENT_ID)}"
-  [[ -z "$(setting ALLOWED_VIN)" ]] || VIN_SET=true
+  # Assigned on its own line: a failure inside [[ ]] would read as "no VIN" and end every sign-in.
+  LIVE_VIN="$(setting ALLOWED_VIN)"
+  [[ -z "$LIVE_VIN" ]] || VIN_SET=true
   OAUTH_REDIRECT_URIS="${OAUTH_REDIRECT_URIS-$(setting OAUTH_REDIRECT_URIS)}"
   # main.bicep sets ALLOWED_HOSTS to "<default host>,<custom domain>".
   CUSTOM_DOMAIN="${CUSTOM_DOMAIN-$(setting ALLOWED_HOSTS | cut -s -d, -f2)}"
@@ -205,8 +210,10 @@ fi
 
 # ROTATE here means the token key only: new JLR keys also need a new certificate in the portal.
 CREATED_FILE="$(mktemp)"
-ROTATE='' FROM_SETUP=1 CREATED_FILE="$CREATED_FILE" KEY_VAULT_NAME="$KEY_VAULT_NAME" ./infra/jlr-keys.sh
-[[ "$(cat "$CREATED_FILE")" != "1" ]] || RESTART=1
+KEYS_FAILED=''
+ROTATE='' FROM_SETUP=1 CREATED_FILE="$CREATED_FILE" KEY_VAULT_NAME="$KEY_VAULT_NAME" ./infra/jlr-keys.sh || KEYS_FAILED=1
+# If it failed, still load the secrets written above (and any key it wrote) before stopping.
+[[ -z "$KEYS_FAILED" && "$(cat "$CREATED_FILE")" != "1" ]] || RESTART=1
 rm -f "$CREATED_FILE"
 
 if [[ "${RESTART:-}" == "1" || "${REFRESH:-}" == "1" ]]; then
@@ -224,6 +231,11 @@ then run this script again without ROTATE, SIGNIN_PASSPHRASE or ALLOWED_VIN.
 EOT
     exit 1
   fi
+fi
+
+if [[ -n "$KEYS_FAILED" ]]; then
+  echo "infra/jlr-keys.sh failed (see above). Fix that, then run this script again." >&2
+  exit 1
 fi
 
 echo "==> GitHub environment $GH_ENVIRONMENT (main branch only) and Actions settings"

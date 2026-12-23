@@ -96,7 +96,7 @@ openssl base64 -d -A -in "$TMP/live.b64" -out "$TMP/live.der"
 KEY_PUBLIC="$(openssl pkey -inform DER -in "$TMP/live.der" -pubout)"
 CERT_PUBLIC="$(openssl x509 -in "$TMP/cert.pem" -noout -pubkey)"
 if [[ "$KEY_PUBLIC" != "$CERT_PUBLIC" ]]; then
-  echo "jlr-client-cert doesn't match jlr-client-key. Run this again with ROTATE=1." >&2
+  echo "jlr-client-cert doesn't match jlr-client-key. Run ROTATE=1 ./infra/jlr-keys.sh." >&2
   exit 1
 fi
 

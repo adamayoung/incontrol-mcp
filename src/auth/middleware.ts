@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { CallerClient } from '../audit/audit.js';
 import { auditAuth } from '../audit/audit.js';
@@ -31,7 +32,30 @@ export interface McpAuthOptions {
 
 /** Key used for rate limiting. `trust proxy` decides whether X-Forwarded-For is honoured. */
 export function clientKey(req: Request): string {
-  return stripPort(req.ip ?? req.socket.remoteAddress ?? 'unknown');
+  return networkOf(stripPort(req.ip ?? req.socket.remoteAddress ?? 'unknown'));
+}
+
+/**
+ * The /64 an IPv6 address is in, since one client usually has all of it and could otherwise use a
+ * new address for every attempt. IPv4 addresses, also when written as IPv6, stay whole.
+ */
+export function networkOf(address: string): string {
+  const plain = address.split('%')[0] ?? address;
+  if (!isIPv6(plain)) return address;
+  // The URL parser gives one spelling: lower case, no dotted part, `::` for the zeros.
+  const [head = '', tail] = new URL(`http://[${plain}]`).hostname.slice(1, -1).split('::');
+  const start = head === '' ? [] : head.split(':');
+  const end = tail === undefined || tail === '' ? [] : tail.split(':');
+  const zeros = Array.from({ length: 8 - start.length - end.length }, () => '0');
+  const groups = [...start, ...zeros, ...end];
+  if (groups.slice(0, 5).every((group) => group === '0') && groups[5] === 'ffff') {
+    return groups
+      .slice(6)
+      .map((group) => parseInt(group, 16))
+      .flatMap((group) => [group >> 8, group & 255])
+      .join('.');
+  }
+  return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
 /**

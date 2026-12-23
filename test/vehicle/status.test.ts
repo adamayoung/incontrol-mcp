@@ -80,6 +80,17 @@ describe('securityFrom', () => {
     expect(securityFrom(signalsWith({ ...missing, [door]: undefined })).doorsLocked).toBeNull();
   });
 
+  it('does not call the car locked while a door reads unlocked', () => {
+    const security = securityFrom(
+      signalsWith({
+        'Vehicle.Cabin.Door.Row1.DriverSide.IsLocked': 'UNLOCKED',
+        'Vehicle.Body.Security.Alarm.Mode': 'ALARM_OFF',
+      }),
+    );
+    expect(security.doorsLocked).toBe(false);
+    expect(security.lockNote).toMatch(/at least one door reads unlocked/);
+  });
+
   it('explains an armed alarm on locks that read unlocked', () => {
     const security = securityFrom(signalsWith({ 'Vehicle.Body.Door.Lock.Status': 'FALSE' }));
     expect(security.doorsLocked).toBe(false);
@@ -138,6 +149,20 @@ describe('healthFrom', () => {
     expect(failing.warnings.map(({ item }) => item)).toEqual(
       expect.arrayContaining(['battery12VCharge', 'battery12VHealth']),
     );
+  });
+
+  it.each([false, 'FALSE'])('reads a plain %s as no warning', (no) => {
+    const { warnings, battery12V } = healthFrom(
+      signalsWith({
+        'Vehicle.Powertrain.CombustionEngine.EngineOil.IsLevelLow': no,
+        'Vehicle.Body.Windshield.Front.WasherFluid.IsLevelLow': no,
+        'Vehicle.Body.Crash.Airbag.IsFired': no,
+        'Vehicle.LowVoltageBattery.IsBatteryLow': no,
+        'Vehicle.Chassis.Axle.Row2.Wheel.Right.Tire.IsPressureLow': true,
+      }),
+    );
+    expect(warnings).toEqual([{ item: 'rearRightTyre', carSays: 'true' }]);
+    expect(battery12V.level).toBe('not low');
   });
 
   it('passes on a warning word it has not seen before', () => {
