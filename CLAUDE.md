@@ -27,12 +27,17 @@ npm run build        # tsc -> dist/
 6. **A missing signal means "not reported"**, never "closed", "off" or zero.
 7. **Don't trust JLR's units.** `src/vehicle/units.ts` turns a reading that no car could have into
    `null`. Add a range check with every new number.
+8. **Refresh JLR's tokens only in `exchangeRefreshToken`**, once per refresh. JLR may revoke the old
+   refresh token, so refreshing anywhere else could leave the client holding a dead one.
 
 ## Layout
 
 ```
 src/config.ts         env vars, validated with zod
-src/http/app.ts       Express app
+src/http/app.ts       Express app; mounts sign-in and /mcp once it's given a JLR client
+src/oauth/            our OAuth server: provider.ts (codes, tokens), router.ts (passphrase and
+                      device-code sign-in), loginPage.ts, sealer.ts
+src/auth/             middleware.ts (bearer tokens only), rate and tool call limits
 src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
 src/jlr/client.ts     createJlrClient: builds auth.ts (sign-in) and api.ts (data) on http.ts (DPoP)
 src/jlr/payloads.ts   JLR's JSON -> SignalSnapshot, JourneyPage
