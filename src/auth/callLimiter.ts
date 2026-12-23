@@ -28,12 +28,10 @@ interface Counter {
 }
 
 /**
- * Per-account tool call limits: a safety net against an agent stuck in a loop. JLR's own
- * limit isn't published; it answers 429.
+ * Per-account tool call limits: a safety net against an agent stuck in a loop.
  *
  * Fixed windows per account and window length (e.g. 120 a minute and 1500 an hour). A refused
- * call isn't counted. Accounts are keyed by an opaque hash of the VIN, so the VIN
- * itself is never held in memory between requests. In memory only: a restart resets it.
+ * call isn't counted. Accounts are keyed by an opaque hash, never by VIN. In memory only: a restart resets it.
  */
 export class ToolCallLimiter {
   readonly #windows: readonly CallWindow[];

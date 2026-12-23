@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+Read-only MCP server for a Land Rover, on JLR's official Data Hub API. TypeScript, ESM, Node >= 22,
+official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on `adamayoung/tado-mcp`
+(same auth, deploy and tool patterns).
+
+## Commands
+
+```sh
+npm run check        # typecheck + lint + format:check + tests: run before every commit
+npx vitest run test/jlr   # one area
+npm run format       # prettier --write
+npm run build        # tsc -> dist/
+```
+
+## Rules
+
+1. **Read-only.** The Data Hub has no commands. Only GET from its REST API.
+2. **Public repo: no personal data.** No real VIN, number plate, coordinates, email, domain or
+   Azure resource names, in tests too. Use `SALTEST0000000000` and `mcp.example.com`.
+3. **Never log or return** VINs, number plates, tokens, device codes or keys. Don't log locations
+   or readings either. `JlrSession` redacts itself.
+4. **`/mcp` is never served without sign-in**, and sign-in is refused while `JLR_CLIENT_ID` or
+   `ALLOWED_VIN` is unset. Unset means nobody, never anybody.
+5. **Say how old data is.** The car reports when it wants to, and nothing can wake it.
+   `SignalSnapshot.reportedAt` belongs in every tool result.
+6. **A missing signal means "not reported"**, never "closed", "off" or zero.
+
+## Layout
+
+```
+src/config.ts         env vars, validated with zod
+src/http/app.ts       Express app
+src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
+src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, vin.ts
+src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
+src/audit/            one log line per tool call and sign-in event
+src/tools/            index.ts (list of tool modules), result.ts (jsonResult, runTool)
+test/env.ts           settings and made-up ids for tests
+test/tools/harness.ts an MCP client over a fake JLR
+```
+
+## Style
+
+Prettier (single quotes, 100 columns), type-only imports, `.js` on relative imports. TypeScript is
+pinned to `~6.0`, matching the sibling servers.
