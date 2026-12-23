@@ -6,3 +6,8 @@ coverage/
 !.env.example
 *.log
 .DS_Store
+
+# Keys and certificates never belong here.
+*.pem
+*.key
+*.crt
