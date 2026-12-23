@@ -34,7 +34,7 @@ npm run build        # tsc -> dist/
 
 ```
 src/config.ts         env vars, validated with zod
-src/http/app.ts       Express app; mounts sign-in and /mcp once it's given a JLR client
+src/http/app.ts       Express app: /healthz, sign-in and /mcp
 src/oauth/            our OAuth server: provider.ts (codes, tokens), router.ts (passphrase and
                       device-code sign-in), loginPage.ts, sealer.ts
 src/auth/             middleware.ts (bearer tokens only), rate and tool call limits
@@ -50,6 +50,7 @@ src/tools/            shared.ts (cached reads, freshness), one file per group of
                       (list of tool modules), result.ts (jsonResult, runTool)
 test/env.ts           settings and made-up ids for tests
 test/jlr/fakeJlr.ts   a fake JLR over fetch that checks assertions, PKCE and DPoP proofs
+test/http/            endToEnd.test.ts: from sign-in to a tool call, over the fake JLR
 test/vehicle/         fixtures.ts: a made-up diesel's status, location and details
 test/tools/harness.ts an MCP client over a fake JLR
 ```
