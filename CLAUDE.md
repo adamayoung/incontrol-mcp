@@ -25,7 +25,9 @@ npm run build        # tsc -> dist/
 5. **Say how old data is.** The car reports when it wants to, and nothing can wake it.
    `SignalSnapshot.reportedAt` belongs in every tool result.
 6. **A missing signal means "not reported"**, never "closed", "off" or zero.
-7. **Refresh JLR's tokens only in `exchangeRefreshToken`**, once per refresh. JLR may revoke the old
+7. **Don't trust JLR's units.** `src/vehicle/units.ts` turns a reading that no car could have into
+   `null`. Add a range check with every new number.
+8. **Refresh JLR's tokens only in `exchangeRefreshToken`**, once per refresh. JLR may revoke the old
    refresh token, so refreshing anywhere else could leave the client holding a dead one.
 
 ## Layout
@@ -40,8 +42,12 @@ src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (dat
 src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, vin.ts
 src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
 src/audit/            one log line per tool call and sign-in event
-src/tools/            index.ts (list of tool modules), result.ts (jsonResult, runTool)
+src/vehicle/          from JLR's signal names to tool results: signals.ts (checked reads, drops
+                      the VIN and plate), units.ts (range-checked conversions), status.ts (mappers)
+src/tools/            shared.ts (cached reads, freshness), one file per group of tools, index.ts
+                      (list of tool modules), result.ts (jsonResult, runTool)
 test/env.ts           settings and made-up ids for tests
+test/vehicle/         fixtures.ts: a made-up diesel's status, location and details
 test/tools/harness.ts an MCP client over a fake JLR
 ```
 

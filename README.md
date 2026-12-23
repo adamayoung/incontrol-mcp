@@ -4,8 +4,22 @@ A read-only [MCP](https://modelcontextprotocol.io) server for a Land Rover, usin
 [Data Hub API](https://developer.jlr.com/docs/getting-started). Despite the name, it doesn't use
 the private API behind the InControl app.
 
-**Status:** in development. Sign-in is built, but isn't served until the JLR client
-is added. Tools are next.
+**Status:** in development. Sign-in and the tools are built, but aren't served until the JLR client
+is added.
+
+## Tools
+
+| Tool                  | Answers                                                              |
+| --------------------- | -------------------------------------------------------------------- |
+| `get_vehicle`         | What car is this?                                                    |
+| `get_security_status` | Is it locked, and is anything open?                                  |
+| `get_fuel_and_range`  | How much fuel is left, how far will it go, and what's the mileage?   |
+| `get_vehicle_health`  | Any warnings? Tyres, AdBlue, fluids, 12 V battery, next service      |
+| `get_location`        | Where is it parked?                                                  |
+| `get_data_status`     | How old is the data, and which signals and categories are available? |
+
+Results are what the car last reported, usually at the end of a trip, and say how old that is.
+Distances are in miles and tyre pressures in psi. The VIN and number plate are never returned.
 
 ## How sign-in works
 
