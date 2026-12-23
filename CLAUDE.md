@@ -13,6 +13,8 @@ npm run format       # prettier --write
 npm run build        # tsc -> dist/
 ```
 
+`npm run dev` needs the settings in `.env.example` in the environment; the tests need none.
+
 ## Rules
 
 1. **Read-only.** The Data Hub has no commands. Only GET from its REST API.
@@ -30,6 +32,19 @@ npm run build        # tsc -> dist/
 8. **Refresh JLR's tokens only in `exchangeRefreshToken`**, once per refresh. JLR may revoke the old
    refresh token, so refreshing anywhere else could leave the client holding a dead one.
 
+## Adding a tool
+
+1. Add it to the matching file in `src/tools/`, or to a new module listed in `src/tools/index.ts`.
+2. Register it with `READ_ONLY`, run its body in `runTool`, and read through `src/tools/shared.ts`
+   so that calls share the cache. Spread `freshness(result)` into the result.
+3. Test it through `test/tools/harness.ts`, and update the list of tools in
+   `test/tools/tools.test.ts` and the table in `README.md`.
+
+## Deploying
+
+Merging to `main` deploys to production once CI passes. `infra/` is separate: changes there only
+apply when an Owner re-runs `infra/setup.sh`. Read `docs/deploy.md` first.
+
 ## Layout
 
 ```
@@ -41,7 +56,7 @@ src/auth/             middleware.ts (bearer tokens only), rate and tool call lim
 src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
 src/jlr/client.ts     createJlrClient: builds auth.ts (sign-in) and api.ts (data) on http.ts (DPoP)
 src/jlr/payloads.ts   JLR's JSON -> SignalSnapshot, JourneyPage
-src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, vin.ts
+src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, jwt.ts, vin.ts
 src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
 src/audit/            one log line per tool call and sign-in event
 src/vehicle/          from JLR's signal names to tool results: signals.ts (checked reads, drops
@@ -49,6 +64,7 @@ src/vehicle/          from JLR's signal names to tool results: signals.ts (check
                       journeys.ts (mappers)
 src/tools/            shared.ts (cached reads, freshness), one file per group of tools, index.ts
                       (list of tool modules), result.ts (jsonResult, runTool)
+infra/                Bicep and setup scripts for Azure; docs/deploy.md explains them
 test/env.ts           settings and made-up ids for tests
 test/jlr/fakeJlr.ts   a fake JLR over fetch that checks assertions, PKCE and DPoP proofs
 test/http/            endToEnd.test.ts: from sign-in to a tool call, over the fake JLR
