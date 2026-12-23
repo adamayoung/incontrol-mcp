@@ -112,6 +112,25 @@ Merge to `main` (or run Deploy by hand). New ghcr.io packages start private, so 
 stops at **Check the image is public**. Once: open the package settings link in the error,
 **Change visibility → Public**, and re-run the job.
 
+### ChatGPT, Meta Muse and other clients
+
+Claude's callback and loopback addresses are built in. Any other client's exact callback URL has to
+be in `OAUTH_REDIRECT_URIS`, or its registration is refused with `redirect_uri not allowed: <uri>`.
+Give the full list each time, because it replaces the old one:
+
+```bash
+OAUTH_REDIRECT_URIS='https://chatgpt.com/connector_platform_oauth_redirect,https://muse.ai/api/hatch/oauth/callback,https://agent.meta.ai/api/hatch/oauth/callback' \
+  PLAN_ID=... ./infra/setup.sh
+```
+
+- **ChatGPT** uses that stable URL for servers that send RFC 9207 `iss`, as this one does. If its
+  connector page shows a `https://chatgpt.com/connector/oauth/<id>` URL instead, add that too.
+- **Muse** moved from `agent.meta.ai` to `muse.ai`. Meta publishes neither callback; both come from
+  other servers' reports, so check the refused address in the error if it won't connect.
+
+Add the server by its MCP URL, with OAuth. Clients register themselves and are public (PKCE, no
+secret), so there is no client id or secret to enter.
+
 ### Custom domain
 
 `setup.sh` prints the two DNS records. At the DNS provider add, **not proxied** (Cloudflare "DNS

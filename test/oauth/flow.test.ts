@@ -80,15 +80,16 @@ function hidden(html: string, name: string): string {
 }
 
 /** Register, authorize and enter the passphrase: the approve page. */
-async function start(s: Setup, passphrase = PASSPHRASE) {
-  const client = (await register(s)).body.client_id as string;
+async function start(s: Setup, passphrase = PASSPHRASE, callback = CLAUDE, scope?: string) {
+  const client = (await register(s, [callback])).body.client_id as string;
   const verifier = randomBytes(32).toString('base64url');
   const page = await request(s.app)
     .get('/authorize')
     .query({
       response_type: 'code',
       client_id: client,
-      redirect_uri: CLAUDE,
+      redirect_uri: callback,
+      ...(scope === undefined ? {} : { scope }),
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
       state: 'xyz',
@@ -192,6 +193,66 @@ describe('OAuth discovery and registration', () => {
     for (const uri of ['https://evil.example.com/callback', 'http://localhost.evil.com/cb']) {
       expect((await register(s, [uri])).status, uri).toBe(400);
     }
+  });
+});
+
+describe('ChatGPT and Meta Muse', () => {
+  const CHATGPT = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const MUSE = 'https://muse.ai/api/hatch/oauth/callback';
+  const MUSE_OLD = 'https://agent.meta.ai/api/hatch/oauth/callback';
+  const OAUTH_REDIRECT_URIS = [CHATGPT, MUSE, MUSE_OLD].join(',');
+
+  it('are refused until their callbacks are in OAUTH_REDIRECT_URIS, then only exactly', async () => {
+    for (const uri of [CHATGPT, MUSE, MUSE_OLD]) {
+      expect((await register(setup(), [uri])).status, uri).toBe(400);
+      expect((await register(setup({ OAUTH_REDIRECT_URIS }), [uri])).status, uri).toBe(201);
+      expect((await register(setup({ OAUTH_REDIRECT_URIS }), [`${uri}/x`])).status, uri).toBe(400);
+    }
+  });
+
+  // Muse has been seen asking for offline_access, which this server has no scopes to match.
+  it.each([
+    ['ChatGPT', CHATGPT, undefined],
+    ['Muse', MUSE, 'offline_access'],
+    ['Muse at its older address', MUSE_OLD, 'offline_access'],
+  ])('%s signs in, calls a tool and refreshes', async (_name, callback, scope) => {
+    const s = setup({ OAUTH_REDIRECT_URIS });
+    const { client, verifier, login } = await start(s, PASSPHRASE, callback, scope);
+    // Browsers apply form-action to the redirect after the form is sent.
+    expect(login.headers['content-security-policy']).toContain(new URL(callback).origin);
+    s.jlr.device = 'approved';
+    const poll = await post(s, '/login/poll', { device: hidden(login.text, 'device') });
+    const redirect = new URL(poll.body.redirect as string);
+    expect(redirect.origin + redirect.pathname).toBe(callback);
+    // ChatGPT rejects the answer unless this matches the metadata's issuer exactly.
+    expect(redirect.searchParams.get('iss')).toBe(`${BASE}/`);
+
+    const token = await post(s, '/token', {
+      grant_type: 'authorization_code',
+      client_id: client,
+      code: redirect.searchParams.get('code'),
+      code_verifier: verifier,
+      redirect_uri: callback,
+      resource: RESOURCE,
+    });
+    expect(token.status).toBe(200);
+    expect((await mcp(s, token.body.access_token as string)).status).toBe(200);
+
+    const next = await refresh(s, client, token.body.refresh_token as string);
+    expect(next.status).toBe(200);
+    expect((await mcp(s, next.body.access_token as string)).status).toBe(200);
+  });
+
+  it('sends iss on error redirects too, as ChatGPT requires', async () => {
+    const s = setup({ OAUTH_REDIRECT_URIS });
+    const client = (await register(s, [CHATGPT])).body.client_id as string;
+    const res = await request(s.app)
+      .get('/authorize')
+      .query({ response_type: 'code', client_id: client, redirect_uri: CHATGPT, state: 'xyz' });
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.location as string);
+    expect(location.searchParams.get('error')).toBe('invalid_request');
+    expect(location.searchParams.get('iss')).toBe(`${BASE}/`);
   });
 });
 
