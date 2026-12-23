@@ -31,8 +31,8 @@ param customDomainBound bool = false
 @description('Client id from the JLR Data Hub portal (dsas-...). Empty until the credential exists; the server refuses sign-ins without it.')
 param jlrClientId string = ''
 
-@description('True once the "allowed-vins" secret is in Key Vault, or is about to be. The server refuses every sign-in without it.')
-param allowedVinsSet bool = false
+@description('True once the "allowed-vin" secret is in Key Vault, or is about to be. The server refuses every sign-in without it.')
+param allowedVinSet bool = false
 
 @description('Extra exact https redirect URIs OAuth clients may register, comma-separated (Claude and loopback are built in).')
 param oauthRedirectUris string = ''
@@ -70,7 +70,7 @@ var tokenSecretName = 'oauth-token-key'
 var passphraseSecretName = 'signin-passphrase'
 var clientKeySecretName = 'jlr-client-key'
 var dpopKeySecretName = 'jlr-dpop-key'
-var allowedVinsSecretName = 'allowed-vins'
+var allowedVinSecretName = 'allowed-vin'
 
 // Built-in role definition IDs.
 var roles = {
@@ -88,7 +88,7 @@ resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
 }
 
 // Holds the server's secrets: "oauth-token-key" (32 random bytes that encrypt OAuth tokens),
-// "signin-passphrase" (asked for on the sign-in page), "allowed-vins" (the cars that may be
+// "signin-passphrase" (asked for on the sign-in page), "allowed-vin" (the one car that may be
 // read), and "jlr-client-key" and "jlr-dpop-key" (the RSA keys that prove who we are to JLR).
 // "jlr-client-cert", the public half of the client key, is kept there too so it can be printed
 // again. setup.sh and jlr-keys.sh write them straight into the vault, so they never touch GitHub,
@@ -187,8 +187,8 @@ resource appSettings 'Microsoft.Web/sites/config@2024-04-01' = {
     JLR_CLIENT_KEY: '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=${clientKeySecretName})'
     JLR_DPOP_KEY: '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=${dpopKeySecretName})'
     JLR_CLIENT_ID: jlrClientId
-    ALLOWED_VINS: allowedVinsSet
-      ? '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=${allowedVinsSecretName})'
+    ALLOWED_VIN: allowedVinSet
+      ? '@Microsoft.KeyVault(VaultName=${vault.name};SecretName=${allowedVinSecretName})'
       : ''
     AUTH_FAILURE_LIMIT: '10'
     AUTH_FAILURE_WINDOW_SECONDS: '900'

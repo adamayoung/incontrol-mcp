@@ -16,7 +16,7 @@ Nothing secret is stored in the repo, the workflows or app settings:
 - **JLR tokens** stay with the caller, sealed inside our OAuth tokens that only the client holds.
   JLR passwords never reach the server: sign-in is JLR's device-code flow.
 - **The server's own secrets** live in Key Vault: the OAuth token key, the sign-in passphrase, the
-  two JLR signing keys and the list of allowed VINs. Each app setting is a Key Vault reference that
+  two JLR signing keys and the allowed VIN. Each app setting is a Key Vault reference that
   App Service resolves with the app's own managed identity.
 - **GitHub → Azure** uses OpenID Connect. The Deploy job runs in the `production` environment
   (limited to `main`), and the Azure app registration trusts only that environment's
@@ -27,19 +27,19 @@ Nothing secret is stored in the repo, the workflows or app settings:
 
 ## What gets created
 
-| Resource                                                                                   | Created by                     |
-| ------------------------------------------------------------------------------------------ | ------------------------------ |
-| Resource group `rg-incontrol-mcp`                                                          | `infra/setup.sh`               |
-| App registration + service principal + federated credential (GitHub)                       | `infra/setup.sh`               |
-| Web app on the shared plan, HTTPS only, TLS 1.2+, FTP/SCM basic auth off                   | `infra/main.bicep`             |
-| User-assigned identity; Key Vault + `oauth-token-key`, `signin-passphrase`, `allowed-vins` | `infra/main.bicep`, `setup.sh` |
-| `jlr-client-key`, `jlr-client-cert`, `jlr-dpop-key` in Key Vault                           | `infra/jlr-keys.sh`            |
-| Website Contributor for the GitHub principal, scoped to the web app                        | `infra/main.bicep`             |
-| Log Analytics (console + platform logs, 30 days, 0.15 GB/day cap)                          | `infra/main.bicep`             |
-| Application Insights availability test on `/healthz`, 3 regions, 15 min                    | `infra/main.bicep`             |
-| Action group + "server down" email alert (2+ regions failing)                              | `infra/main.bicep`             |
-| GitHub `production` environment, Actions secrets and variables                             | `infra/setup.sh`               |
-| Custom domain binding + managed certificate                                                | `infra/custom-domain.sh`       |
+| Resource                                                                                  | Created by                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------ |
+| Resource group `rg-incontrol-mcp`                                                         | `infra/setup.sh`               |
+| App registration + service principal + federated credential (GitHub)                      | `infra/setup.sh`               |
+| Web app on the shared plan, HTTPS only, TLS 1.2+, FTP/SCM basic auth off                  | `infra/main.bicep`             |
+| User-assigned identity; Key Vault + `oauth-token-key`, `signin-passphrase`, `allowed-vin` | `infra/main.bicep`, `setup.sh` |
+| `jlr-client-key`, `jlr-client-cert`, `jlr-dpop-key` in Key Vault                          | `infra/jlr-keys.sh`            |
+| Website Contributor for the GitHub principal, scoped to the web app                       | `infra/main.bicep`             |
+| Log Analytics (console + platform logs, 30 days, 0.15 GB/day cap)                         | `infra/main.bicep`             |
+| Application Insights availability test on `/healthz`, 3 regions, 15 min                   | `infra/main.bicep`             |
+| Action group + "server down" email alert (2+ regions failing)                             | `infra/main.bicep`             |
+| GitHub `production` environment, Actions secrets and variables                            | `infra/setup.sh`               |
+| Custom domain binding + managed certificate                                               | `infra/custom-domain.sh`       |
 
 The audit log is the app's JSON stdout, so it lands in the `AppServiceConsoleLogs` table.
 
@@ -78,12 +78,12 @@ CUSTOM_DOMAIN=incontrol.example.com \
 | `AZURE_RESOURCE_GROUP`  | Actions variable        | `rg-incontrol-mcp`                         |
 | `AZURE_APP_NAME`        | Actions variable        | `incontrol-mcp-<hash>`                     |
 | `JLR_CLIENT_ID`         | web app setting (setup) | from JLR's portal; kept on re-runs         |
-| `ALLOWED_VINS`          | Key Vault (setup)       | cars that may be read; kept on re-runs     |
+| `ALLOWED_VIN`           | Key Vault (setup)       | the car that may be read; kept on re-runs  |
 | `OAUTH_REDIRECT_URIS`   | web app setting (setup) | extra OAuth redirect URIs; kept on re-runs |
 | `CUSTOM_DOMAIN`         | `ALLOWED_HOSTS` (setup) | public domain; kept on re-runs             |
 
 The first run also creates the JLR keys and prints the public certificate for the next step.
-`JLR_CLIENT_ID` and `ALLOWED_VINS` don't exist yet: the server runs without them, but refuses every
+`JLR_CLIENT_ID` and `ALLOWED_VIN` don't exist yet: the server runs without them, but refuses every
 sign-in.
 
 ### JLR Data Hub credential
@@ -96,12 +96,12 @@ sign-in.
    off the screen and out of shell history:
 
    ```bash
-   read -rs ALLOWED_VINS && export ALLOWED_VINS
+   read -rs ALLOWED_VIN && export ALLOWED_VIN
    JLR_CLIENT_ID=dsas-... PLAN_ID=... ./infra/setup.sh
-   unset ALLOWED_VINS
+   unset ALLOWED_VIN
    ```
 
-JLR reportedly allows one credential per account, so a new one may cut off any other app using it.
+JLR allows one active credential per account, so check that no other app depends on yours.
 
 The uptime alert is only created once the app exists (a re-run of `setup.sh`), so a fresh setup
 doesn't email about a container that hasn't been pushed yet.
@@ -136,7 +136,7 @@ never touches the plan: it's set only when `setup.sh` runs with `PLAN_ID`. An ap
 between plans in the same resource group and region, so moving to a plan elsewhere means deleting
 and recreating the web app. Follow the `mcp-platform` README: save `JLR_CLIENT_ID`,
 `OAUTH_REDIRECT_URIS` and the image tag first, delete with `az webapp delete --keep-empty-plan`,
-then re-run `setup.sh` with those settings, the new `PLAN_ID` and `ALLOWED_VINS`, and rebind the custom
+then re-run `setup.sh` with those settings, the new `PLAN_ID` and `ALLOWED_VIN`, and rebind the custom
 domain.
 
 ## Secrets
@@ -149,9 +149,10 @@ domain.
   `az keyvault secret show --vault-name <vault> --name signin-passphrase --query value -o tsv`,
   or set your own with `SIGNIN_PASSPHRASE=... PLAN_ID=... ./infra/setup.sh`.
 - JLR keys: the certificate lasts a year, and `./infra/jlr-keys.sh` warns when it has under 30 days
-  left. `ROTATE=1 ./infra/jlr-keys.sh` writes new keys and prints a new certificate. JLR rejects the
-  server until that certificate is in the portal, so do both together, then run
-  `REFRESH=1 PLAN_ID=... ./infra/setup.sh`. Everyone has to sign in again.
+  left. JLR can't change the certificate on an existing credential, so to replace it:
+  1. `ROTATE=1 ./infra/jlr-keys.sh` writes new keys and prints the new certificate.
+  2. In the portal, delete the credential and create a new one with that certificate.
+  3. `REFRESH=1 JLR_CLIENT_ID=<new id> PLAN_ID=... ./infra/setup.sh`. Everyone signs in again.
 
 The app runs as a single instance (`numberOfWorkers: 1`): it keeps rate limits, its cache and a
 short-lived record of recent token refreshes in memory.

@@ -18,19 +18,19 @@
 #      and a "signin-passphrase": SIGNIN_PASSPHRASE from the environment if set, otherwise a
 #      random one if there isn't one yet (read it with the command printed at the end)
 #   5. runs infra/jlr-keys.sh, which creates the JLR keys if they're missing and prints the public
-#      certificate for the Data Hub portal, and writes "allowed-vins" if ALLOWED_VINS is set
+#      certificate for the Data Hub portal, and writes "allowed-vin" if ALLOWED_VIN is set
 #   6. creates the GitHub "production" environment (main branch only) and sets the repo
 #      secrets and variables the Deploy workflow reads
 #
 # After the portal setup, run it again with the client id JLR shows and the car's VIN. Until both
 # are set the server runs but refuses every sign-in. read -s keeps the VIN out of shell history:
 #
-#   read -rs ALLOWED_VINS && export ALLOWED_VINS
+#   read -rs ALLOWED_VIN && export ALLOWED_VIN
 #   JLR_CLIENT_ID=dsas-... PLAN_ID=... ./infra/setup.sh
 #
 # Safe to re-run. A re-run keeps the image CI last deployed, and keeps JLR_CLIENT_ID,
 # OAUTH_REDIRECT_URIS and CUSTOM_DOMAIN when they aren't set in the environment (set one to an
-# empty string to clear it). ALLOWED_VINS stays as it is unless set, and replaces the whole list.
+# empty string to clear it). ALLOWED_VIN stays as it is unless set.
 # REFRESH=1 makes the app re-read its secrets even when this run wrote none. If the live values can't be read, it stops before deploying. Once
 # the custom domain is bound (infra/custom-domain.sh), re-run it to switch PUBLIC_URL and the
 # uptime test to the domain.
@@ -43,15 +43,15 @@ GH_ENVIRONMENT="${GH_ENVIRONMENT:-production}"
 REPO="${REPO:-$(git remote get-url origin | sed -E 's#\.git$##; s#^.*github\.com[:/]##')}"
 SECRET_NAME="oauth-token-key"
 PASSPHRASE_SECRET="signin-passphrase"
-VINS_SECRET="allowed-vins"
+VIN_SECRET="allowed-vin"
 if [[ -n "${SIGNIN_PASSPHRASE:-}" && ${#SIGNIN_PASSPHRASE} -lt 12 ]]; then
   echo "SIGNIN_PASSPHRASE must be at least 12 characters" >&2
   exit 1
 fi
 # Upper-cased with spaces removed. A VIN has 17 characters and never I, O or Q.
-ALLOWED_VINS="$(tr '[:lower:]' '[:upper:]' <<<"${ALLOWED_VINS:-}" | tr -d '[:space:]')"
-if [[ -n "$ALLOWED_VINS" && ! "$ALLOWED_VINS" =~ ^[A-HJ-NPR-Z0-9]{17}(,[A-HJ-NPR-Z0-9]{17})*$ ]]; then
-  echo "ALLOWED_VINS must be one or more 17-character VINs, separated by commas" >&2
+ALLOWED_VIN="$(tr '[:lower:]' '[:upper:]' <<<"${ALLOWED_VIN:-}" | tr -d '[:space:]')"
+if [[ -n "$ALLOWED_VIN" && ! "$ALLOWED_VIN" =~ ^[A-HJ-NPR-Z0-9]{17}$ ]]; then
+  echo "ALLOWED_VIN must be one 17-character VIN" >&2
   exit 1
 fi
 cd "$(dirname "$0")/.."
@@ -118,14 +118,14 @@ fi
 APP_NAME="$(az webapp list -g "$RESOURCE_GROUP" --query '[0].name' -o tsv)"
 params=("planId=$PLAN_ID" "deployerObjectId=$ME" "githubPrincipalId=$SP_ID")
 BOUND=false
-VINS_SET=false
+VIN_SET=false
 if [[ -n "$APP_NAME" ]]; then
   params+=("appName=$APP_NAME")
   IMAGE="$(az webapp config show -g "$RESOURCE_GROUP" -n "$APP_NAME" --query linuxFxVersion -o tsv)"
   [[ "$IMAGE" == DOCKER\|* ]] && params+=("image=${IMAGE#DOCKER|}")
   setting() { az webapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$1'].value | [0]" -o tsv; }
   JLR_CLIENT_ID="${JLR_CLIENT_ID-$(setting JLR_CLIENT_ID)}"
-  [[ -z "$(setting ALLOWED_VINS)" ]] || VINS_SET=true
+  [[ -z "$(setting ALLOWED_VIN)" ]] || VIN_SET=true
   OAUTH_REDIRECT_URIS="${OAUTH_REDIRECT_URIS-$(setting OAUTH_REDIRECT_URIS)}"
   # main.bicep sets ALLOWED_HOSTS to "<default host>,<custom domain>".
   CUSTOM_DOMAIN="${CUSTOM_DOMAIN-$(setting ALLOWED_HOSTS | cut -s -d, -f2)}"
@@ -139,8 +139,8 @@ else
   CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
   params+=("image=ghcr.io/$(tr '[:upper:]' '[:lower:]' <<<"$REPO"):latest")
 fi
-[[ -z "$ALLOWED_VINS" ]] || VINS_SET=true
-params+=("customDomain=$CUSTOM_DOMAIN" "customDomainBound=$BOUND" "jlrClientId=${JLR_CLIENT_ID:-}" "allowedVinsSet=$VINS_SET" "oauthRedirectUris=${OAUTH_REDIRECT_URIS:-}")
+[[ -z "$ALLOWED_VIN" ]] || VIN_SET=true
+params+=("customDomain=$CUSTOM_DOMAIN" "customDomainBound=$BOUND" "jlrClientId=${JLR_CLIENT_ID:-}" "allowedVinSet=$VIN_SET" "oauthRedirectUris=${OAUTH_REDIRECT_URIS:-}")
 # The uptime alert waits for a deployed app, so a fresh setup doesn't email about a container
 # that hasn't been pushed yet. ENABLE_ALERT=1 forces it on.
 if [[ -n "${ALERT_EMAIL:-}" && ( -n "$APP_NAME" || "${ENABLE_ALERT:-}" == "1" ) ]]; then
@@ -192,13 +192,13 @@ else
   echo "==> $PASSPHRASE_SECRET already exists (set SIGNIN_PASSPHRASE to replace it)"
 fi
 
-if [[ -n "$ALLOWED_VINS" ]]; then
-  echo "==> Writing $VINS_SECRET"
+if [[ -n "$ALLOWED_VIN" ]]; then
+  echo "==> Writing $VIN_SECRET"
   TMP="$(umask 077 && mktemp)"
   trap 'rm -f "$TMP"' EXIT
-  printf '%s' "$ALLOWED_VINS" >"$TMP"
-  retry az keyvault secret set --vault-name "$KEY_VAULT_NAME" --name "$VINS_SECRET" \
-    --file "$TMP" --encoding utf-8 --content-type "comma-separated VINs" -o none
+  printf '%s' "$ALLOWED_VIN" >"$TMP"
+  retry az keyvault secret set --vault-name "$KEY_VAULT_NAME" --name "$VIN_SECRET" \
+    --file "$TMP" --encoding utf-8 --content-type "VIN" -o none
   rm -f "$TMP"
   RESTART=1
 fi
@@ -220,7 +220,7 @@ if [[ "${RESTART:-}" == "1" || "${REFRESH:-}" == "1" ]]; then
 The new secret is in Key Vault, but the app may still be using the old one. Finish with:
   az rest --method post --url "$REFRESH_URL"
   az webapp restart -g $RESOURCE_GROUP -n $APP_NAME
-then run this script again without ROTATE, SIGNIN_PASSPHRASE or ALLOWED_VINS.
+then run this script again without ROTATE, SIGNIN_PASSPHRASE or ALLOWED_VIN.
 EOT
     exit 1
   fi
@@ -248,12 +248,12 @@ Done.
   Sign-in passphrase (shown only on your screen; keep it in your password manager):
     az keyvault secret show --vault-name $KEY_VAULT_NAME --name $PASSPHRASE_SECRET --query value -o tsv
 EOT
-if [[ -z "${JLR_CLIENT_ID:-}" || "$VINS_SET" != "true" ]]; then
+if [[ -z "${JLR_CLIENT_ID:-}" || "$VIN_SET" != "true" ]]; then
   cat <<EOT
 
 Sign-in is off until the server has both a JLR client id and an allowed VIN. Create a device-based
 credential at data.jlr.com with the certificate above, then run this again with JLR_CLIENT_ID and
-ALLOWED_VINS set (see the top of this script).
+ALLOWED_VIN set (see the top of this script).
 EOT
 fi
 if [[ -n "$CUSTOM_DOMAIN" && "$BOUND" != "true" ]]; then

@@ -10,8 +10,9 @@
 #   jlr-client-cert   its self-signed public certificate (PEM), valid for a year. Not secret
 #   jlr-dpop-key      signs the DPoP proof on each API call. Same format as the client key
 #
-# ROTATE=1 replaces all three. JLR then rejects the server until the new certificate is in the
-# portal, and everyone has to sign in again.
+# ROTATE=1 replaces all three. JLR can't change the certificate on a credential, and allows one
+# active credential per account, so rotating also means deleting the old credential in the portal
+# and creating one with the new certificate and a new client id. Everyone has to sign in again.
 #
 # Only the certificate is printed. Private keys pass through a private temp directory that is
 # deleted on exit.
@@ -112,8 +113,8 @@ openssl x509 -in "$TMP/cert.pem"
 if [[ "$CREATED" == "1" && "${FROM_SETUP:-}" != "1" ]]; then
   cat <<'EOT'
 
-The app may keep using the old keys for up to 24 hours. Run infra/setup.sh with REFRESH=1 to pick
-up the new ones now.
+In the portal, replace the credential with a new one that uses this certificate. Then run
+infra/setup.sh with REFRESH=1 and the new JLR_CLIENT_ID, so the app picks up both.
 EOT
 fi
 if [[ -n "${CREATED_FILE:-}" ]]; then echo "$CREATED" >"$CREATED_FILE"; fi
