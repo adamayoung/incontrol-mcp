@@ -34,6 +34,8 @@ npm run build        # tsc -> dist/
 src/config.ts         env vars, validated with zod
 src/http/app.ts       Express app
 src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
+src/jlr/client.ts     createJlrClient: builds auth.ts (sign-in) and api.ts (data) on http.ts (DPoP)
+src/jlr/payloads.ts   JLR's JSON -> SignalSnapshot, JourneyPage
 src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, vin.ts
 src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
 src/audit/            one log line per tool call and sign-in event
@@ -42,6 +44,7 @@ src/vehicle/          from JLR's signal names to tool results: signals.ts (check
 src/tools/            shared.ts (cached reads, freshness), one file per group of tools, index.ts
                       (list of tool modules), result.ts (jsonResult, runTool)
 test/env.ts           settings and made-up ids for tests
+test/jlr/fakeJlr.ts   a fake JLR over fetch that checks assertions, PKCE and DPoP proofs
 test/vehicle/         fixtures.ts: a made-up diesel's status, location and details
 test/tools/harness.ts an MCP client over a fake JLR
 ```
