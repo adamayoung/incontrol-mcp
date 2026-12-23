@@ -13,8 +13,7 @@ import { type AuthLocals, mcpAuth, sendJsonRpcError } from '../auth/middleware.j
 import { FailedAuthLimiter } from '../auth/rateLimiter.js';
 import type { Config } from '../config.js';
 import { JlrCache } from '../jlr/cache.js';
-import type { JlrSession } from '../jlr/session.js';
-import type { JlrApi, JlrAuth } from '../jlr/types.js';
+import type { JlrClient } from '../jlr/client.js';
 import type { ToolContext } from '../mcp/context.js';
 import { createMcpServer } from '../mcp/server.js';
 import { createOAuthServer } from '../oauth/router.js';
@@ -22,17 +21,9 @@ import { defaultToolModules, type ToolModule } from '../tools/index.js';
 import type { Logger } from '../util/logger.js';
 import { SERVER_VERSION } from '../version.js';
 
-/** The JLR Data Hub client. */
-export interface JlrClient {
-  auth: JlrAuth;
-  /** The REST API, bound to one request's session. */
-  api: (session: JlrSession, logger: Logger) => JlrApi;
-}
-
 export interface AppDependencies {
   logger: Logger;
-  /** Without it, sign-in and /mcp aren't served at all. */
-  jlr?: JlrClient;
+  jlr: JlrClient;
   toolModules?: readonly ToolModule[];
   /** Clock for sign-in, tokens, limits and the cache, injectable for tests. */
   now?: () => number;
@@ -72,7 +63,7 @@ export function createApp(config: Config, deps: AppDependencies): Express {
     });
   });
 
-  if (deps.jlr !== undefined) app.use(createMcpRouter(config, deps, deps.jlr));
+  app.use(createMcpRouter(config, deps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
@@ -97,8 +88,8 @@ export function createApp(config: Config, deps: AppDependencies): Express {
 }
 
 /** The OAuth server and `POST /mcp`, which only answers bearer tokens that server issued. */
-function createMcpRouter(config: Config, deps: AppDependencies, jlr: JlrClient): Router {
-  const { logger, now } = deps;
+function createMcpRouter(config: Config, deps: AppDependencies): Router {
+  const { jlr, logger, now } = deps;
   const toolModules = deps.toolModules ?? defaultToolModules;
   const cache = new JlrCache({ now });
   const { allowedVin } = config;

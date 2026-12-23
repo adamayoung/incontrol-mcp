@@ -4,8 +4,8 @@ A read-only [MCP](https://modelcontextprotocol.io) server for a Land Rover, usin
 [Data Hub API](https://developer.jlr.com/docs/getting-started). Despite the name, it doesn't use
 the private API behind the InControl app.
 
-**Status:** in development. Sign-in and the tools are built, but aren't served until the JLR client
-is added.
+**Status:** in development. Sign-in, the tools and the JLR client are built, but haven't been tried
+against JLR yet.
 
 ## Tools
 

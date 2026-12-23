@@ -1,11 +1,12 @@
 import { loadConfig } from './config.js';
 import { createApp } from './http/app.js';
+import { createJlrClient } from './jlr/client.js';
 import { createLogger } from './util/logger.js';
 import { SERVER_VERSION } from './version.js';
 
 const config = loadConfig();
 const logger = createLogger({ level: config.logLevel });
-const app = createApp(config, { logger });
+const app = createApp(config, { logger, jlr: createJlrClient({ config: config.jlr, logger }) });
 
 const server = app.listen(config.port, config.host, () => {
   logger.info('incontrol-mcp listening', {

@@ -2,13 +2,16 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.js';
 import { createApp } from '../../src/http/app.js';
+import { createJlrClient } from '../../src/jlr/client.js';
 import { createLogger } from '../../src/util/logger.js';
 import { ENV } from '../env.js';
 
 function start() {
   const lines: string[] = [];
   const logger = createLogger({ level: 'debug', sink: (line) => lines.push(line) });
-  return { app: createApp(loadConfig(ENV), { logger }), lines };
+  const config = loadConfig(ENV);
+  const jlr = createJlrClient({ config: config.jlr, logger });
+  return { app: createApp(config, { logger, jlr }), lines };
 }
 
 describe('app', () => {
@@ -18,10 +21,9 @@ describe('app', () => {
     expect(res.body).toMatchObject({ status: 'ok', version: '0.1.0' });
   });
 
-  it('does not serve /mcp or sign-in without a JLR client', async () => {
+  it('does not serve /mcp without sign-in', async () => {
     const res = await request(start().app).post('/mcp').send({});
-    expect(res.status).toBe(404);
-    expect((await request(start().app).get('/authorize')).status).toBe(404);
+    expect(res.status).toBe(401);
   });
 
   it('logs requests without their query strings', async () => {
