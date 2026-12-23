@@ -4,8 +4,8 @@ A read-only [MCP](https://modelcontextprotocol.io) server for a Land Rover, usin
 [Data Hub API](https://developer.jlr.com/docs/getting-started). Despite the name, it doesn't use
 the private API behind the InControl app.
 
-**Status:** in development. Sign-in, the tools and the JLR client are built, but haven't been tried
-against JLR yet.
+**Status:** in development. Everything works against a real car except `list_journeys`, which hasn't
+been tried yet: JLR's journeys service has answered 404 to other owners since 16 December 2026.
 
 ## Tools
 
@@ -16,6 +16,7 @@ against JLR yet.
 | `get_fuel_and_range`  | How much fuel is left, how far will it go, and what's the mileage?   |
 | `get_vehicle_health`  | Any warnings? Tyres, AdBlue, fluids, 12 V battery, next service      |
 | `get_location`        | Where is it parked?                                                  |
+| `list_journeys`       | Where and how far has it been driven?                                |
 | `get_data_status`     | How old is the data, and which signals and categories are available? |
 
 Results are what the car last reported, usually at the end of a trip, and say how old that is.

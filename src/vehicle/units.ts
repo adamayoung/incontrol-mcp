@@ -1,3 +1,5 @@
+import type { Quantity } from '../jlr/types.js';
+
 /**
  * JLR's published units are wrong or unclear for some signals, so each conversion checks that the
  * result is possible for a car. A reading that isn't comes back as `null`, never as a guess.
@@ -95,4 +97,53 @@ export function batteryVolts(raw: number | null): number | null {
 /** 12 V charge. It reads 0 whenever the car is asleep, so 0 isn't a reading. */
 export function batteryPercent(raw: number | null): number | null {
   return within(raw, 1, 100);
+}
+
+const KM_PER: Record<string, number> = { km: 1, mi: KM_PER_MILE, mile: KM_PER_MILE, m: 0.001 };
+const KMH_PER: Record<string, number> = {
+  'km/h': 1,
+  kmh: 1,
+  kph: 1,
+  mph: KM_PER_MILE,
+  'mi/h': KM_PER_MILE,
+};
+/** Faster than any of these cars goes, so distance and time don't belong together. */
+const MAX_KMH = 300;
+
+/** A reading in a known unit. JLR's documented unit is assumed where the label is missing. */
+function converted(
+  reading: Quantity | undefined,
+  units: Record<string, number>,
+  documented: string,
+): number | null {
+  const factor = units[(reading?.unit ?? documented).trim().toLowerCase()];
+  return reading === undefined || factor === undefined ? null : reading.value * factor;
+}
+
+/**
+ * A journey's distance in miles. JLR labels the odometer km while sending metres, so a distance
+ * that would need an impossible speed is dropped.
+ */
+export function journeyMiles(
+  distance: Quantity | undefined,
+  minutes: number | null,
+): number | null {
+  const km = within(converted(distance, KM_PER, 'km'), 0, 5000);
+  if (km === null) return null;
+  // Times are to the second and distances rounded, so very short trips get a kilometre's grace.
+  if (minutes !== null && km > (minutes / 60) * MAX_KMH + 1) return null;
+  return round(km / KM_PER_MILE, 1);
+}
+
+export function journeyMph(speed: Quantity | undefined): number | null {
+  const kmh = within(converted(speed, KMH_PER, 'km/h'), 0, MAX_KMH);
+  return kmh === null ? null : Math.round(kmh / KM_PER_MILE);
+}
+
+/** Fuel used, in litres. JLR's field also holds kWh for electric cars, so it must say litres. */
+export function litresUsed(energy: Quantity | undefined): number | null {
+  if (energy?.unit === undefined) return null;
+  if (!/^(l|lit(re|er)s?)$/i.test(energy.unit.trim())) return null;
+  const litres = within(energy.value, 0, 500);
+  return litres === null ? null : round(litres, 1);
 }
