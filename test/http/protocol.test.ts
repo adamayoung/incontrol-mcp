@@ -133,7 +133,7 @@ describe('protocol versions', () => {
     const answers = await Promise.all(
       owners.map((at, i) => (i % 2 === 0 ? modern : legacy)(s, s.token(at), 'tools/call', call)),
     );
-    expect(answers.map((res) => res.body.result.structuredContent)).toEqual(
+    expect(answers.map((res) => res.body.result.structuredContent as unknown)).toEqual(
       owners.map((accessToken) => ({ accessToken })),
     );
   });
