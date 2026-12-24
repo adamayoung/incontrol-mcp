@@ -14,7 +14,8 @@ export const locationTools: ToolModule = {
         description:
           'Where the car last reported being, as latitude and longitude. The position arrives ' +
           'when a journey ends, never during one, so a car being driven shows where it last ' +
-          'parked. Say how old it is (carReportedAt, ageMinutes).',
+          'parked: vehicleState in get_security_status says whether it was in use. Say how old ' +
+          'it is (carReportedAt, ageMinutes).',
         inputSchema: {},
         annotations: READ_ONLY,
       },

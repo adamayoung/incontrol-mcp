@@ -3,6 +3,7 @@ import { isoTime, Signals } from '../../src/vehicle/signals.js';
 import {
   detailsFrom,
   fuelFrom,
+  fuelTypeFrom,
   healthFrom,
   locationFrom,
   securityFrom,
@@ -26,7 +27,7 @@ describe('Signals', () => {
     expect(securityFrom(signals)).toMatchObject({ doorsLocked: null, open: [], closed: [] });
     expect(securityFrom(signals).notReported).toHaveLength(11);
     expect(healthFrom(signals)).toMatchObject({ warnings: [], ok: [] });
-    expect(Object.values(fuelFrom(signals))).toEqual([null, null, null, null]);
+    expect(Object.values(fuelFrom(signals))).toEqual([null, null, null, null, null]);
     expect(signals.unrecognised).toEqual([]);
   });
 
@@ -38,7 +39,39 @@ describe('Signals', () => {
   });
 });
 
+describe('fuelTypeFrom', () => {
+  const adBlue = 'Vehicle.Powertrain.CombustionEngine.DieselExhaustFluid.Level';
+  const due = 'Vehicle.Powertrain.CombustionEngine.Diesel.ExhaustFluid.Service.DistanceToService';
+
+  it('calls a car that reports AdBlue a diesel', () => {
+    expect(fuelTypeFrom(signalsWith())).toBe('diesel');
+    expect(fuelTypeFrom(signalsWith({ [adBlue]: undefined }))).toBe('diesel');
+    expect(fuelFrom(signalsWith())).toMatchObject({ fuelType: 'diesel' });
+  });
+
+  it('does not guess from empty or missing AdBlue readings', () => {
+    expect(fuelTypeFrom(signalsWith({ [adBlue]: 511, [due]: 65_535 }))).toBeNull();
+    expect(fuelTypeFrom(signalsWith({ [adBlue]: 0, [due]: 0 }))).toBeNull();
+    expect(fuelTypeFrom(signalsWith({ [adBlue]: undefined, [due]: undefined }))).toBeNull();
+  });
+
+  it('only fills in for a maker that gives no fuel type', () => {
+    const details = (changes: Parameters<typeof vehicleSnapshot>[0]) =>
+      detailsFrom(new Signals(vehicleSnapshot(changes)), signalsWith());
+    expect(details({ 'Vehicle.Powertrain.FuelType': 'Petrol' }).fuelType).toBe('petrol');
+    expect(details({ 'Vehicle.Powertrain.FuelType': undefined }).fuelType).toBe('diesel');
+  });
+});
+
 describe('securityFrom', () => {
+  it('says whether the headlights are on, and nothing when the car does not', () => {
+    const lights = 'Vehicle.Body.Lights.Beam.Low.IsOn';
+    expect(securityFrom(signalsWith()).headlightsOn).toBe(false);
+    expect(securityFrom(signalsWith({ [lights]: 'TRUE' })).headlightsOn).toBe(true);
+    expect(securityFrom(signalsWith({ [lights]: 'UNKNOWN' })).headlightsOn).toBeNull();
+    expect(securityFrom(signalsWith({ [lights]: undefined })).headlightsOn).toBeNull();
+  });
+
   it('reports a locked car', () => {
     const security = securityFrom(signalsWith());
     expect(security).toMatchObject({
@@ -107,6 +140,7 @@ describe('securityFrom', () => {
 describe('fuelFrom', () => {
   it('converts every reading', () => {
     expect(fuelFrom(signalsWith())).toEqual({
+      fuelType: 'diesel',
       fuelPercent: 60,
       fuelLitres: 36,
       rangeMiles: 400,

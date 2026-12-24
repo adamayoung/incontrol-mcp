@@ -54,6 +54,7 @@ const statusBody = {
       Trunk: { Rear: { IsLocked: 'LOCKED', IsOpen: 'CLOSED' } },
       Hood: { IsLocked: 'LOCKED', IsOpen: 'CLOSED' },
       Roof: { IsOpen: 'FALSE' },
+      Lights: { Beam: { Low: { IsOn: 'FALSE' } } },
       Security: { Alarm: { Mode: 'ALARM_ARMED' }, IsPanicAlarmTriggered: 'FALSE' },
       Windshield: { Front: { WasherFluid: { IsLevelLow: 'LOW' } } },
       Crash: {

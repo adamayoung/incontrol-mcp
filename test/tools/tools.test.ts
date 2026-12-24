@@ -90,6 +90,31 @@ describe('status tools', () => {
   });
 });
 
+describe('get_vehicle', () => {
+  const noFuelType = () => vehicleSnapshot({ 'Vehicle.Powertrain.FuelType': undefined });
+
+  it('takes the maker’s fuel type without reading the status', async () => {
+    const { call, calls } = await connect();
+    expect((await call('get_vehicle')).structuredContent).toMatchObject({ fuelType: 'diesel' });
+    expect(calls).toEqual(['vehicle']);
+  });
+
+  it('works out a diesel from its AdBlue when the maker gives no fuel type', async () => {
+    const { call, answers } = await connect();
+    answers.vehicle = noFuelType();
+    expect((await call('get_vehicle')).structuredContent).toMatchObject({ fuelType: 'diesel' });
+  });
+
+  it('still answers when the status cannot be read', async () => {
+    const { call, answers } = await connect();
+    answers.vehicle = noFuelType();
+    answers.status = new JlrError('forbidden', 'x');
+    const result = await call('get_vehicle');
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ model: 'Discovery Sport', fuelType: null });
+  });
+});
+
 describe('get_location', () => {
   it('dates the position by its own fix', async () => {
     const { call } = await connect();

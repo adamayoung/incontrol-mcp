@@ -12,7 +12,7 @@ been tried yet: JLR's journeys service has answered 404 to other owners since 16
 | Tool                  | Answers                                                              |
 | --------------------- | -------------------------------------------------------------------- |
 | `get_vehicle`         | What car is this?                                                    |
-| `get_security_status` | Is it locked, and is anything open?                                  |
+| `get_security_status` | Is it locked, is anything open, and are the lights on?               |
 | `get_fuel_and_range`  | How much fuel is left, how far will it go, and what's the mileage?   |
 | `get_vehicle_health`  | Any warnings? Tyres, AdBlue, fluids, 12 V battery, next service      |
 | `get_location`        | Where is it parked?                                                  |
