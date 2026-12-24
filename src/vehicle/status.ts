@@ -95,6 +95,7 @@ export function securityFrom(signals: Signals) {
     open: yes,
     closed: no,
     notReported,
+    headlightsOn: signals.flag('Vehicle.Body.Lights.Beam.Low.IsOn', ['TRUE'], ['FALSE']),
     vehicleState: signals.word('Vehicle.System.DriveCycle.Status')?.toLowerCase() ?? null,
   };
 }
@@ -125,9 +126,28 @@ function alarmFrom(signals: Signals): 'armed' | 'off' | 'triggered' | null {
   }
 }
 
+/** How far until AdBlue is due, in miles. 65535 is JLR's "no value". */
+function adBlueDueInMiles(signals: Signals): number | null {
+  return miles(signals.number(`${ENGINE}.Diesel.ExhaustFluid.Service.DistanceToService`), 65_534);
+}
+
+/**
+ * What the car burns, where its readings give it away. JLR has no fuel type for some cars, and
+ * only a diesel carries AdBlue, so an amount of it or a distance until it is due says diesel.
+ * Zero doesn't count: it could be a car without the tank. Nothing here tells petrol from unknown.
+ */
+export function fuelTypeFrom(status: Signals): 'diesel' | null {
+  const readings = [
+    adBlueDueInMiles(status),
+    adBlueLitres(status.number(`${ENGINE}.DieselExhaustFluid.Level`)),
+  ];
+  return readings.some((reading) => reading !== null && reading > 0) ? 'diesel' : null;
+}
+
 export function fuelFrom(signals: Signals) {
   const fuelPercent = percentage(signals.number(`${FUEL}.RelativeLevel`));
   return {
+    fuelType: fuelTypeFrom(signals),
     fuelPercent,
     fuelLitres: fuelLitres(signals.number(`${FUEL}.AbsoluteLevel`), fuelPercent),
     // The top of JLR's scale (16383) is "no value"; no tank lasts 2500 km.
@@ -221,10 +241,7 @@ export function healthFrom(signals: Signals) {
     tyrePressuresPsi: pressures,
     // 65535 is JLR's "no value".
     serviceDueInMiles: miles(signals.number('Vehicle.Service.DistanceToService'), 65_534),
-    adBlueRefillDueInMiles: miles(
-      signals.number(`${ENGINE}.Diesel.ExhaustFluid.Service.DistanceToService`),
-      65_534,
-    ),
+    adBlueRefillDueInMiles: adBlueDueInMiles(signals),
     adBlueLitres: adBlueLitres(signals.number(`${ENGINE}.DieselExhaustFluid.Level`)),
     battery12V: {
       volts: batteryVolts(signals.number(`${BATTERY}.CurrentVoltage`)),
@@ -257,8 +274,11 @@ export function locationFrom(signals: Signals) {
   };
 }
 
-/** What the car is. The number plate and VIN are left out on purpose. */
-export function detailsFrom(signals: Signals) {
+/**
+ * What the car is. The number plate and VIN are left out on purpose. `status`, when it could be
+ * read, fills in a fuel type the maker doesn't give.
+ */
+export function detailsFrom(signals: Signals, status?: Signals) {
   const identity = 'Vehicle.VehicleIdentification';
   const year = signals.number(`${identity}.Year`);
   return {
@@ -266,7 +286,9 @@ export function detailsFrom(signals: Signals) {
     model: signals.text(`${identity}.Model`),
     modelYear: year !== null && year > 1900 ? year : null,
     bodyType: signals.text(`${identity}.BodyType`),
-    fuelType: signals.text('Vehicle.Powertrain.FuelType')?.toLowerCase() ?? null,
+    fuelType:
+      signals.text('Vehicle.Powertrain.FuelType')?.toLowerCase() ??
+      (status === undefined ? null : fuelTypeFrom(status)),
     colour: signals.text('Vehicle.Exterior.Colour') ?? signals.text('Vehicle.Exterior.Color'),
   };
 }

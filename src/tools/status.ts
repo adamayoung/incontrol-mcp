@@ -16,8 +16,12 @@ const TOOLS: readonly StatusTool[] = [
     name: 'get_security_status',
     title: 'Get locks, openings and alarm',
     description:
-      'Whether the car is locked, which doors, windows, boot, bonnet or roof are open, and the ' +
-      'alarm state. Left and right are seen from the driving seat. Locking with the key fob may ' +
+      'Whether the car is locked, which doors, windows, boot, bonnet or roof are open, whether ' +
+      'the headlights are on, and the alarm state. vehicleState is what the car was doing when ' +
+      'it reported: key_removed (parked and off), key_on_engine_off, delayed_accessory, ' +
+      'engine_on_park, engine_on_remote_start or engine_on_moving. Anything but key_removed ' +
+      'means it was in use then, so it may since have moved and its locks may have changed. ' +
+      'Left and right are seen from the driving seat. Locking with the key fob may ' +
       'not reach this until the car next wakes, so a car that reads unlocked may be locked: ' +
       'never state it as certain, and suggest checking the car or the maker’s app if it ' +
       `matters. ${AGE_NOTE}`,
@@ -28,7 +32,9 @@ const TOOLS: readonly StatusTool[] = [
     title: 'Get fuel, range and mileage',
     description:
       'How much fuel is left (percent and litres), how far the car says it will go on it (miles) ' +
-      `and the odometer (miles). ${AGE_NOTE}`,
+      'and the odometer (miles). fuelType is diesel when the car reports AdBlue, which only a ' +
+      'diesel carries, and null when the readings do not say: use it to pick the fuel when ' +
+      `looking up prices. ${AGE_NOTE}`,
     from: fuelFrom,
   },
   {
