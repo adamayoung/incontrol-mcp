@@ -1,8 +1,8 @@
 # CLAUDE.md
 
 Read-only MCP server for a Land Rover, on JLR's official Data Hub API. TypeScript, ESM, Node >= 22,
-official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on `adamayoung/tado-mcp`
-(same auth, deploy and tool patterns).
+v2 of the official MCP SDK (`@modelcontextprotocol/server`), Express 5, zod 4, vitest. Modelled on
+`adamayoung/tado-mcp` (same auth, deploy and tool patterns).
 
 ## Commands
 
@@ -50,14 +50,16 @@ apply when an Owner re-runs `infra/setup.sh`. Read `docs/deploy.md` first.
 ```
 src/config.ts         env vars, validated with zod
 src/http/app.ts       Express app: /healthz, sign-in and /mcp
-src/oauth/            our OAuth server: provider.ts (codes, tokens), router.ts (passphrase and
-                      device-code sign-in), loginPage.ts, sealer.ts
+src/oauth/            our OAuth server, on the SDK's frozen v1 router (server-legacy): provider.ts
+                      (codes, tokens), router.ts (passphrase and device-code sign-in),
+                      loginPage.ts, sealer.ts
 src/auth/             middleware.ts (bearer tokens only), rate and tool call limits
 src/jlr/types.ts      the JLR client's interface: JlrAuth (sign-in), JlrApi (data)
 src/jlr/client.ts     createJlrClient: builds auth.ts (sign-in) and api.ts (data) on http.ts (DPoP)
 src/jlr/payloads.ts   JLR's JSON -> SignalSnapshot, JourneyPage
 src/jlr/session.ts    the signed-in caller and its one car; also cache.ts, errors.ts, jwt.ts, vin.ts
-src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper)
+src/mcp/              context.ts (what tools receive), server.ts (rate limits, audit wrapper),
+                      handler.ts (HTTP, for clients on the 2026-07-28 protocol and older ones)
 src/audit/            one log line per tool call and sign-in event
 src/vehicle/          from JLR's signal names to tool results: signals.ts (checked reads, drops
                       the VIN and plate), units.ts (range-checked conversions), status.ts and
@@ -67,7 +69,8 @@ src/tools/            shared.ts (cached reads, freshness), one file per group of
 infra/                Bicep and setup scripts for Azure; docs/deploy.md explains them
 test/env.ts           settings and made-up ids for tests
 test/jlr/fakeJlr.ts   a fake JLR over fetch that checks assertions, PKCE and DPoP proofs
-test/http/            endToEnd.test.ts: from sign-in to a tool call, over the fake JLR
+test/http/            endToEnd.test.ts: from sign-in to a tool call, over the fake JLR;
+                      protocol.test.ts: clients on the 2026-07-28 protocol and older ones
 test/vehicle/         fixtures.ts: a made-up diesel's status, location and details
 test/tools/harness.ts an MCP client over a fake JLR
 ```

@@ -1,8 +1,8 @@
-import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import {
+  metadataHandler,
   createOAuthMetadata,
   mcpAuthRouter,
-} from '@modelcontextprotocol/sdk/server/auth/router.js';
+} from '@modelcontextprotocol/server-legacy/auth';
 import express, { type Request, type RequestHandler, type Response, Router } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -47,8 +47,10 @@ const DeviceForm = z.object({ device: z.string().min(1).max(12_288) });
 /**
  * The server's own OAuth 2.1 authorization server. Sign-in has two steps on our page: the
  * server's sign-in passphrase, then JLR's device-code flow, where the user approves the sign-in
- * on JLR's own site. We then hand the client sealed tokens that carry JLR's tokens. The MCP
- * SDK's router supplies the standard endpoints and metadata.
+ * on JLR's own site. We then hand the client sealed tokens that carry JLR's tokens. The standard
+ * endpoints and metadata come from `server-legacy`, the MCP SDK's frozen copy of its v1 router: v2
+ * has no authorization server. Throw that package's error classes, not v2's `OAuthError`, which
+ * its handlers would turn into a 500.
  */
 export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
   const { config, jlrAuth, isAllowed, limiter, logger } = options;
@@ -78,13 +80,6 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
   const metadata = createOAuthMetadata({ provider, issuerUrl: issuer });
 
   const router = Router();
-  // RFC 9207: we send `iss` on every authorization response (see withIssuer), and say so. ChatGPT
-  // only uses its stable callback URL for servers that do. Served ahead of the SDK's copy.
-  router.use(
-    '/.well-known/oauth-authorization-server',
-    metadataHandler({ ...metadata, authorization_response_iss_parameter_supported: true }),
-  );
-  router.use('/authorize', withIssuer(issuer.href));
   router.use('/token', basicClientAuth);
   const loginDeps: LoginDeps = {
     provider,
@@ -103,6 +98,8 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
   router.post('/login', form, passphraseHandler(loginDeps));
   router.post('/login/poll', form, pollHandler(loginDeps));
   router.post('/login/complete', form, completeHandler(loginDeps));
+  // The SDK also puts `iss` (RFC 9207) on error redirects, and says so in the metadata. ChatGPT only
+  // uses its stable callback URL for servers that do. `issueCode` adds it to successful ones.
   router.use(
     mcpAuthRouter({
       provider,
@@ -128,25 +125,6 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
     router,
     provider,
     resourceMetadataUrl: new URL('/.well-known/oauth-protected-resource/mcp', issuer).href,
-  };
-}
-
-/**
- * The SDK's /authorize sends error redirects without `iss`. RFC 9207 wants it on every response,
- * so add it to any redirect that lacks it.
- */
-function withIssuer(issuer: string): RequestHandler {
-  return (_req, res, next) => {
-    const redirect = res.redirect.bind(res) as (status: number, url: string) => void;
-    res.redirect = ((status: number, url: string) => {
-      if (URL.canParse(url)) {
-        const target = new URL(url);
-        if (!target.searchParams.has('iss')) target.searchParams.set('iss', issuer);
-        url = target.href;
-      }
-      redirect(status, url);
-    }) as Response['redirect'];
-    next();
   };
 }
 

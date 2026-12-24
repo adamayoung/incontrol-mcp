@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { JlrCache } from '../../src/jlr/cache.js';
 import { JlrError } from '../../src/jlr/errors.js';
 import { JlrSession } from '../../src/jlr/session.js';

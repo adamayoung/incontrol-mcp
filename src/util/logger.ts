@@ -44,6 +44,15 @@ export function createLogger(options: LoggerOptions = {}, bound: LogFields = {})
   };
 }
 
+/** The MCP SDK's own diagnostics as our log lines. It writes plain text to the console otherwise. */
+export function sdkLogger(logger: Logger): { debug: SdkLog; warn: SdkLog } {
+  return {
+    debug: (...args) => logger.debug('mcp sdk', { detail: args.map(String) }),
+    warn: (...args) => logger.warn('mcp sdk', { detail: args.map(String) }),
+  };
+}
+type SdkLog = (...args: unknown[]) => void;
+
 function replacer(_key: string, value: unknown): unknown {
   if (value instanceof Error) {
     return { name: value.name, message: value.message };

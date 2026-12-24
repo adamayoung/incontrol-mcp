@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { hostHeaderValidation } from '@modelcontextprotocol/express';
 import express, {
   type ErrorRequestHandler,
   type Express,
@@ -15,6 +14,7 @@ import type { Config } from '../config.js';
 import { JlrCache } from '../jlr/cache.js';
 import type { JlrClient } from '../jlr/client.js';
 import type { ToolContext } from '../mcp/context.js';
+import { mcpRequestHandler } from '../mcp/handler.js';
 import { createMcpServer } from '../mcp/server.js';
 import { createOAuthServer } from '../oauth/router.js';
 import { defaultToolModules, type ToolModule } from '../tools/index.js';
@@ -147,24 +147,9 @@ function createMcpRouter(config: Config, deps: AppDependencies): Router {
         client,
       };
 
-      // Stateless: a fresh server + transport per request, so tokens never outlive it.
-      const server = createMcpServer(context, toolModules, { limiter: callLimiter });
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on('close', () => {
-        void transport.close();
-        void server.close();
-      });
-
-      try {
-        await server.connect(transport);
-        await transport.handleRequest(req, res, req.body);
-      } catch (error) {
-        requestLogger.error('mcp request failed', { error });
-        if (!res.headersSent) sendJsonRpcError(res, 500, -32603, 'Internal server error');
-      }
+      // Stateless: a fresh server per request, so tokens never outlive it.
+      const build = () => createMcpServer(context, toolModules, { limiter: callLimiter });
+      await mcpRequestHandler(build, requestLogger)(req, res, req.body);
     },
   );
   mcp.all('/', (_req, res) => {
