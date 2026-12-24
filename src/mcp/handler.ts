@@ -13,7 +13,7 @@ import { type Logger, sdkLogger } from '../util/logger.js';
  * clients get plain JSON here: `createMcpHandler` alone would answer them with an event stream.
  */
 export function mcpRequestHandler(build: () => McpServer, logger: Logger): NodeMcpRequestHandler {
-  const onerror = (error: Error) => logger.warn('mcp request failed', { error });
+  const onerror = (error: Error) => logger.warn('mcp request failed', { reason: reasonOf(error) });
   const modern = createMcpHandler(build, { legacy: 'reject', logger: sdkLogger(logger), onerror });
 
   return toNodeHandler(
@@ -32,6 +32,14 @@ export function mcpRequestHandler(build: () => McpServer, logger: Logger): NodeM
         return transport.handleRequest(request, { parsedBody });
       },
     },
-    { onerror: (error) => logger.error('mcp request failed', { error }) },
+    { onerror: (error) => logger.error('mcp request failed', { reason: reasonOf(error) }) },
   );
+}
+
+/**
+ * What the SDK's message says before its first colon, such as "Rejected inbound request
+ * (method-header-mismatch)". The rest can quote the caller's headers and arguments.
+ */
+function reasonOf(error: Error): string {
+  return `${error.name}: ${error.message.split(':', 1)[0]}`;
 }

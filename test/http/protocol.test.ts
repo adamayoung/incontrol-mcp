@@ -163,6 +163,10 @@ describe('protocol versions', () => {
     const mismatch = post().set('MCP-Protocol-Version', MODERN).set('Mcp-Method', 'tools/list');
     expect((await mismatch.send({ jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(400);
 
+    const renamed = modern(s, token, 'tools/call', { name: 'whoami', arguments: {} });
+    expect((await renamed.set('Mcp-Name', VIN)).status).toBe(400);
+    expect(s.lines.join()).toContain('Rejected inbound request');
+
     for (const spy of written) expect(spy).not.toHaveBeenCalled();
     for (const secret of [token, 'jlr-secret', VIN]) expect(s.lines.join()).not.toContain(secret);
   });
